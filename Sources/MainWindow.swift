@@ -70,9 +70,11 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
         conf.setURLSchemeHandler(self, forURLScheme: "pp")
         conf.userContentController.add(self, name: "pp")
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
-                         styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                          backing: .buffered, defer: false)
         w.title = "Print+"
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
         w.minSize = NSSize(width: 1000, height: 650)
         w.isReleasedWhenClosed = false
         w.delegate = self
@@ -85,6 +87,10 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
         v.onFiles = { [weak self] urls in self?.add(urls) }
         v.registerForDraggedTypes([.fileURL])
         w.contentView?.addSubview(v)
+        // striscia in alto per trascinare la finestra (sopra la pagina, come la barra del titolo)
+        let strip = DragStrip(frame: NSRect(x: 0, y: w.contentView!.bounds.height - 38, width: w.contentView!.bounds.width, height: 38))
+        strip.autoresizingMask = [.width, .minYMargin]
+        w.contentView?.addSubview(strip)
         window = w
         web = v
         v.load(URLRequest(url: URL(string: "pp://app/index.html")!))
@@ -277,6 +283,11 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
             send(u.flatMap { try? Data(contentsOf: $0) }, "text/html; charset=utf-8")
             return
         }
+        if path.hasPrefix("/logo/") {
+            let name = (path as NSString).lastPathComponent.replacingOccurrences(of: ".png", with: "")
+            send(Bundle.main.url(forResource: name, withExtension: "png").flatMap { try? Data(contentsOf: $0) }, "image/png")
+            return
+        }
         let parts = path.split(separator: "/").map(String.init)   // thumb, <id>, <n>.png
         if parts.count == 3, parts[0] == "thumb", let n = Int(parts[2].replacingOccurrences(of: ".png", with: "")) {
             work.async { send(Api.shared.thumbnail(id: parts[1], page: n), "image/png") }
@@ -287,6 +298,14 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
 
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
         stopped.insert(ObjectIdentifier(urlSchemeTask))
+    }
+}
+
+/// Zona trasparente che sposta la finestra (la barra del titolo è nascosta).
+final class DragStrip: NSView {
+    override var mouseDownCanMoveWindow: Bool { return true }
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: event) }
     }
 }
 
