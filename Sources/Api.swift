@@ -1,0 +1,346 @@
+import Cocoa
+
+/// Dati dell'app: impostazioni, registro, file caricati. Le richieste arrivano dall'interfaccia (ui.html).
+final class Api {
+    static let shared = Api()
+    static let version: String = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
+
+    let fm = FileManager.default
+    let baseDir: URL       // ~/Documents/Print+
+    let outDir: URL
+    var settingsURL: URL { return baseDir.appendingPathComponent("impostazioni.json") }
+    var logURL: URL { return baseDir.appendingPathComponent("registro_stampe.csv") }
+
+    /// Coda seriale per tutto ciò che tocca i PDF (PDFKit non è thread-safe).
+    let pdfQueue = DispatchQueue(label: "printplus.pdf")
+    private(set) var files: [String: LoadedPDF] = [:]
+    var lastStatus: [String: Any] = [:]
+
+    static let defaults: [String: Any] = [
+        "printer": "", "printer_host": "", "roll_width": 914, "margin": 5, "gap": 6, "max_len": 2500,
+        "nesting": true, "oversize": true, "orient": "verticale", "cutmarks": true, "label": false,
+        "color": "color", "quality": "", "extra": "", "dry_run": true, "costo_mq": 0,
+        "presets": [String: Any](),
+    ]
+    static let presetKeys = ["orient", "nesting", "oversize", "cutmarks", "label", "color", "quality", "extra", "gap", "max_len"]
+
+    private init() {
+        let home = fm.homeDirectoryForCurrentUser
+        baseDir = home.appendingPathComponent("Documents/Print+")
+        outDir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("printplus/out")
+        migrate(from: home.appendingPathComponent("Documents/Signorstampatutto"))
+        try? fm.createDirectory(at: baseDir, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: outDir, withIntermediateDirectories: true)
+    }
+
+    private func migrate(from old: URL) {
+        var isDir: ObjCBool = false
+        if !fm.fileExists(atPath: baseDir.path), fm.fileExists(atPath: old.path, isDirectory: &isDir), isDir.boolValue {
+            try? fm.copyItem(at: old, to: baseDir)
+        }
+    }
+
+    // MARK: Impostazioni
+
+    func settings() -> [String: Any] {
+        var s = Api.defaults
+        if let d = try? Data(contentsOf: settingsURL),
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+            for (k, v) in o { s[k] = v }
+        }
+        return s
+    }
+
+    @discardableResult
+    func saveSettings(_ upd: [String: Any]) -> [String: Any] {
+        var s = settings()
+        for (k, v) in upd { s[k] = v }
+        if let d = try? JSONSerialization.data(withJSONObject: s, options: [.prettyPrinted]) {
+            try? d.write(to: settingsURL)
+        }
+        return s
+    }
+
+    /// Impostazioni salvate + quelle inviate dall'interfaccia per questa richiesta.
+    func merged(_ data: [String: Any]) -> [String: Any] {
+        var s = settings()
+        for (k, v) in (data["settings"] as? [String: Any]) ?? [:] { s[k] = v }
+        return s
+    }
+
+    // MARK: File
+
+    func addFile(_ url: URL) -> [String: Any] {
+        return pdfQueue.sync {
+            guard url.pathExtension.lowercased() == "pdf" else { return ["error": "\(url.lastPathComponent): non è un PDF"] }
+            guard let f = LoadedPDF(url: url) else { return ["error": "\(url.lastPathComponent): PDF non leggibile"] }
+            files[f.id] = f
+            return ["id": f.id, "name": f.name, "pages": f.pages.map { [$0.w, $0.h, $0.fmt] as [Any] }]
+        }
+    }
+
+    func thumbnail(id: String, page: Int) -> Data? {
+        return pdfQueue.sync {
+            guard let f = files[id] else { return nil }
+            return Thumbs.png(f, page: page - 1)
+        }
+    }
+
+    private func refs(_ items: [[String: Any]]) throws -> ([String: Ref], [Piece]) {
+        var refs: [String: Ref] = [:], pieces: [Piece] = []
+        for it in items {
+            guard let f = files[dstr(it["file"])] else { throw LayoutError(message: "file non più disponibile: ricaricalo") }
+            let idx = Int(dnum(it["page"], 1)) - 1
+            guard idx >= 0 && idx < f.pages.count else { continue }
+            let pg = f.pages[idx]
+            let scale = dstr(it["scale"], "100")
+            let urot = ((Int(dnum(it["rot"])) % 360) + 360) % 360
+            let mh = dbool(it["mh"]), mv = dbool(it["mv"])
+            let e = Layout.effective(pg.w, pg.h, scale: scale, urot: urot)
+            let key = "\(f.id):\(idx):\(scale):\(urot):\(mh ? 1 : 0)\(mv ? 1 : 0)"
+            refs[key] = Ref(file: f, page: idx, w: pg.w, h: pg.h, fmt: pg.fmt, urot: urot, mh: mh, mv: mv,
+                            bw: e.bw, bh: e.bh, s: e.s, ox: e.ox, oy: e.oy)
+            pieces.append(Piece(ref: key, bw: e.bw, bh: e.bh, copies: max(1, Int(dnum(it["copies"], 1))),
+                                name: "\(f.name) p.\(idx + 1)"))
+        }
+        return (refs, pieces)
+    }
+
+    private func summary(_ sheets: [Sheet], _ refs: [String: Ref], _ st: [String: Any]) -> [String: Any] {
+        let roll = dnum(st["roll_width"], 914)
+        let metri = sheets.reduce(0.0) { $0 + $1.length * Double($1.copies) } / 1000
+        var used = 0.0
+        for s in sheets { for p in s.places { if let r = refs[p.ref] { used += r.bw * r.bh * Double(s.copies) } } }
+        used /= 1e6
+        let paper = sheets.reduce(0.0) { $0 + $1.length * roll * Double($1.copies) } / 1e6
+        return ["metri": r2(metri), "mq_tavole": r2(used), "mq_carta": r2(paper),
+                "resa": paper > 0 ? Int((100 * used / paper).rounded()) : 0,
+                "costo": r2(paper * dnum(st["costo_mq"]))]
+    }
+
+    // MARK: Router
+
+    /// Gestisce una richiesta dell'interfaccia. Gira su una coda di lavoro (non sul main thread).
+    func handle(_ fullPath: String, _ data: [String: Any]) throws -> Any {
+        let comps = URLComponents(string: fullPath)
+        let path = comps?.path ?? fullPath
+        var q: [String: String] = [:]
+        for i in comps?.queryItems ?? [] { q[i.name] = i.value ?? "" }
+
+        switch path {
+        case "/api/init":
+            var s = settings()
+            let ps = PrintSys.printers()
+            if dstr(s["printer"]).isEmpty, let t = ps.first(where: { $0.range(of: "t6|designjet", options: [.regularExpression, .caseInsensitive]) != nil }) {
+                s = saveSettings(["printer": t])
+            }
+            return ["printers": ps, "settings": s, "version": Api.version, "log": logURL.path]
+
+        case "/api/settings":
+            return saveSettings(data)
+
+        case "/api/preset":
+            var pr = (settings()["presets"] as? [String: Any]) ?? [:]
+            let name = dstr(data["name"])
+            if dbool(data["delete"]) {
+                pr.removeValue(forKey: name)
+            } else {
+                let vals = (data["values"] as? [String: Any]) ?? [:]
+                var p: [String: Any] = [:]
+                for k in Api.presetKeys { if let v = vals[k] { p[k] = v } }
+                pr[name] = p
+            }
+            return saveSettings(["presets": pr])
+
+        case "/api/layout":
+            let st = merged(data)
+            return try pdfQueue.sync { () -> [String: Any] in
+                let (refs, pieces) = try self.refs((data["items"] as? [[String: Any]]) ?? [])
+                let sheets = try Layout.layout(pieces, st)
+                let out: [[String: Any]] = sheets.map { sh in
+                    ["across": sh.across, "length": sh.length, "copies": sh.copies,
+                     "places": sh.places.map { p -> [String: Any] in
+                        let r = refs[p.ref]!
+                        return ["x": p.x, "y": p.y, "w": p.w, "h": p.h, "rot": p.rot, "file": r.file.id,
+                                "page": r.page + 1, "name": r.file.name, "fmt": r.fmt, "urot": r.urot, "mh": r.mh, "mv": r.mv]
+                     }]
+                }
+                return ["sheets": out, "summary": self.summary(sheets, refs, st)]
+            }
+
+        case "/api/print", "/api/export":
+            return try job(data, export: path == "/api/export")
+
+        case "/api/testorient":
+            let st = merged(data)
+            guard !dstr(st["printer"]).isEmpty else { throw LayoutError(message: "seleziona la coda della stampante") }
+            let pdf = outDir.appendingPathComponent("prova_orientamento_\(stamp()).pdf")
+            try Composer.testSheet(to: pdf, margin: dnum(st["margin"], 5))
+            let args = PrintSys.lpArgs(st, pdf: pdf, across: 420, length: 297, copies: 1)
+            if dbool(st["dry_run"]) { return ["log": "[PROVA] " + PrintSys.shellLine(args)] }
+            let r = PrintSys.run("/usr/bin/lp", args)
+            return ["log": (r.code == 0 ? "OK  " : "ERRORE  ") + "foglio di prova 420 × 297 mm — " + r.out.trimmingCharacters(in: .whitespacesAndNewlines),
+                    "ok": r.code == 0]
+
+        case "/api/status":
+            let s = settings()
+            let pr = q["p"] ?? dstr(s["printer"])
+            var host = (q["h"] ?? dstr(s["printer_host"])).trimmingCharacters(in: .whitespaces)
+            if host.isEmpty { host = PrintSys.guessHost(pr) }
+            var res: [String: Any] = ["queue": PrintSys.queue(pr), "host": host]
+            do { res["ipp"] = try IPP.status(host: host) } catch let e as LayoutError { res["ipp_error"] = e.message }
+            DispatchQueue.main.async { self.lastStatus = res }
+            return res
+
+        case "/api/options":
+            return PrintSys.options(q["p"] ?? "")
+
+        case "/api/registro":
+            return readLog()
+
+        case "/api/cancel":
+            let id = dstr(data["id"])
+            guard id.range(of: "^[\\w.\\-]+-\\d+$", options: .regularExpression) != nil else {
+                throw LayoutError(message: "id lavoro non valido")
+            }
+            return ["out": PrintSys.cancel(id)]
+
+        default:
+            throw LayoutError(message: "richiesta sconosciuta: \(path)")
+        }
+    }
+
+    func stamp() -> String {
+        let f = DateFormatter(); f.dateFormat = "yyyyMMdd_HHmmss"
+        return f.string(from: Date())
+    }
+
+    /// Stampa o esporta. Per l'esportazione restituisce il percorso del PDF da salvare.
+    func job(_ data: [String: Any], export: Bool) throws -> [String: Any] {
+        let st = merged(data)
+        let commessa = dstr(data["commessa"]).trimmingCharacters(in: .whitespaces)
+        let now = Date()
+        let df = DateFormatter(); df.dateFormat = "dd/MM/yyyy HH:mm"
+        let label = [commessa, df.string(from: now)].filter { !$0.isEmpty }.joined(separator: " · ")
+        var safe = commessa.replacingOccurrences(of: "[^A-Za-z0-9\\-]+", with: "_", options: .regularExpression)
+        if safe.isEmpty { safe = "stampa" }
+        safe = String(safe.prefix(40))
+        let st0 = stamp()
+
+        let (refs, pieces, sheets): ([String: Ref], [Piece], [Sheet]) = try pdfQueue.sync {
+            let (r, p) = try self.refs((data["items"] as? [[String: Any]]) ?? [])
+            let sh = try Layout.layout(p, st)
+            return (r, p, sh)
+        }
+        _ = pieces
+
+        if export {
+            let url = outDir.appendingPathComponent("\(safe)_\(st0).pdf")
+            try pdfQueue.sync { try Composer.build(sheets, refs: refs, st: st, to: url, label: label) }
+            return ["path": url.path, "name": url.lastPathComponent, "n": sheets.count]
+        }
+        guard !dstr(st["printer"]).isEmpty else { throw LayoutError(message: "seleziona la coda della stampante") }
+
+        var lines: [String] = [], rows: [[String]] = []
+        let roll = dnum(st["roll_width"], 914), cmq = dnum(st["costo_mq"])
+        let lf = DateFormatter(); lf.dateFormat = "yyyy-MM-dd HH:mm"
+        for (i, sh) in sheets.enumerated() {
+            let pdf = outDir.appendingPathComponent(String(format: "%@_%@_foglio%02d.pdf", safe, st0, i + 1))
+            try pdfQueue.sync { try Composer.build([sh], refs: refs, st: st, to: pdf, label: label) }
+            let args = PrintSys.lpArgs(st, pdf: pdf, across: sh.across, length: sh.length, copies: sh.copies)
+            let n = sh.places.count
+            let desc = "Foglio \(i + 1): \(Int(sh.across.rounded())) × \(Int(sh.length.rounded())) mm, \(n) tavol\(n == 1 ? "a" : "e"), \(sh.copies) cop\(sh.copies == 1 ? "ia" : "ie")"
+            if dbool(st["dry_run"]) {
+                lines.append("[PROVA] " + desc + "\n   " + PrintSys.shellLine(args))
+                continue
+            }
+            let r = PrintSys.run("/usr/bin/lp", args)
+            let esito = r.code == 0 ? "ok" : "errore"
+            lines.append((r.code == 0 ? "OK      " : "ERRORE  ") + desc + " — " + r.out.trimmingCharacters(in: .whitespacesAndNewlines))
+            let paper = sh.length * roll / 1e6
+            let share = 1.0 / Double(max(1, n))
+            let c = Double(sh.copies)
+            for p in sh.places {
+                guard let rf = refs[p.ref] else { continue }
+                let fmt = rf.s == 1 ? rf.fmt : String(format: "%@ (scala %.0f%%)", rf.fmt, rf.s * 100)
+                rows.append([lf.string(from: now), commessa, "\(rf.file.name) p.\(rf.page + 1)", fmt, String(sh.copies),
+                             dstr(st["color"]), String(r3(rf.bw * rf.bh / 1e6 * c)), String(r3(sh.length / 1000 * share * c)),
+                             String(r3(paper * share * c)), String(r2(paper * share * c * cmq)), esito])
+            }
+        }
+        if !rows.isEmpty {
+            appendLog(rows)
+            lines.append("\nRegistro aggiornato: " + logURL.path)
+        }
+        let ok = !rows.isEmpty && rows.allSatisfy { $0.last == "ok" }
+        return ["log": lines.joined(separator: "\n"), "summary": summary(sheets, refs, st), "ok": ok]
+    }
+
+    // MARK: Registro CSV (stesso formato della versione precedente)
+
+    private func csvField(_ s: String) -> String {
+        if s.contains(";") || s.contains("\"") || s.contains("\n") {
+            return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return s
+    }
+
+    func appendLog(_ rows: [[String]]) {
+        var text = ""
+        if !fm.fileExists(atPath: logURL.path) {
+            text += "data;commessa;tavola;formato;copie;colore;mq_tavole;metri_rotolo;mq_carta;costo_eur;esito\r\n"
+        }
+        for r in rows { text += r.map(csvField).joined(separator: ";") + "\r\n" }
+        if let h = try? FileHandle(forWritingTo: logURL) {
+            h.seekToEndOfFile(); h.write(Data(text.utf8)); h.closeFile()
+        } else {
+            try? text.write(to: logURL, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private func parseCSVLine(_ line: String) -> [String] {
+        var out: [String] = [], cur = "", inQ = false
+        var it = Array(line), i = 0
+        while i < it.count {
+            let ch = it[i]
+            if inQ {
+                if ch == "\"" {
+                    if i + 1 < it.count && it[i + 1] == "\"" { cur.append("\""); i += 1 } else { inQ = false }
+                } else { cur.append(ch) }
+            } else if ch == "\"" { inQ = true }
+            else if ch == ";" { out.append(cur); cur = "" }
+            else { cur.append(ch) }
+            i += 1
+        }
+        out.append(cur)
+        it.removeAll()
+        return out
+    }
+
+    func readLog() -> [[String: Any]] {
+        guard let text = try? String(contentsOf: logURL, encoding: .utf8) else { return [] }
+        let lines = text.components(separatedBy: .newlines).filter { !$0.isEmpty }
+        guard let head = lines.first else { return [] }
+        let cols = parseCSVLine(head)
+        func ix(_ n: String) -> Int? { return cols.firstIndex(of: n) }
+        var agg: [String: [String: Any]] = [:]
+        for l in lines.dropFirst() {
+            let f = parseCSVLine(l)
+            func v(_ n: String) -> String { if let i = ix(n), i < f.count { return f[i] }; return "" }
+            guard v("esito") == "ok" else { continue }
+            let k = v("commessa").isEmpty ? "(senza commessa)" : v("commessa")
+            var a = agg[k] ?? ["commessa": k, "tavole": 0, "mq": 0.0, "metri": 0.0, "costo": 0.0, "ultima": ""]
+            a["tavole"] = (a["tavole"] as! Int) + Int(dnum(v("copie")))
+            a["mq"] = (a["mq"] as! Double) + dnum(v("mq_tavole"))
+            a["metri"] = (a["metri"] as! Double) + dnum(v("metri_rotolo"))
+            a["costo"] = (a["costo"] as! Double) + dnum(v("costo_eur"))
+            a["ultima"] = max(a["ultima"] as! String, v("data"))
+            agg[k] = a
+        }
+        return agg.values.sorted { ($0["ultima"] as! String) > ($1["ultima"] as! String) }.map { a in
+            var b = a
+            for k in ["mq", "metri", "costo"] { b[k] = r2(a[k] as! Double) }
+            return b
+        }
+    }
+}

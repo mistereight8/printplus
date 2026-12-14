@@ -1,0 +1,61 @@
+name: Compila Print+
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Seleziona Xcode 26 (o 16) - compatibili con macOS 10.14
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_16*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
+          if [ -z "$X" ]; then echo "Nessun Xcode 26/16 trovato"; exit 1; fi
+          echo "Uso $X"
+          sudo xcode-select -s "$X/Contents/Developer"
+
+      - name: Compila
+        run: |
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Verifica lo zip (scompatta e controlla la firma)
+        run: |
+          rm -rf /tmp/check && mkdir -p /tmp/check
+          ditto -x -k build/PrintPlus.zip /tmp/check
+          codesign --verify --deep --strict "/tmp/check/Print+.app"
+          test -x "/tmp/check/Print+.app/Contents/MacOS/PrintPlus"
+          test -f "/tmp/check/Print+.app/Contents/Resources/ui.html"
+          echo "zip OK"
+
+      - name: Autotest del motore (impagina e compone PDF di prova)
+        run: |
+          "/tmp/check/Print+.app/Contents/MacOS/PrintPlus" --selftest "$RUNNER_TEMP/selftest"
+
+      - name: Carica le immagini dell'autotest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest
+          path: ${{ runner.temp }}/selftest
+
+      - name: Carica l'artefatto
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrintPlus
+          path: build/PrintPlus.zip
+
+      - name: Pubblica come release (download diretto)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v5.0.${{ github.run_number }}"
+          gh release create "$TAG" build/PrintPlus.zip -R "${{ github.repository }}" \
+            --title "Print+ $TAG" --notes "Scarica PrintPlus.zip, scompattalo e trascina Print+.app in Applicazioni." --latest

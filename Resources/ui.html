@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Print+</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f4f3ef;--card:#fff;--ink:#1d1d1b;--mute:#76746e;--line:#e2e0da;--acc:#1f5fbf;--acc2:#e8f0fb;--warn:#b3261e;--ok:#2e7d32}
+*{box-sizing:border-box}
+body{margin:0;font:13px/1.4 -apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:18px;padding:10px 20px;background:#1d1d1b;color:#fff}
+header h1{font-size:15px;font-weight:600;margin:0;letter-spacing:.2px}
+header .sub{color:#aaa;font-size:12px}
+nav{display:flex;gap:2px;margin-left:24px}
+nav button{background:none;border:0;color:#bbb;padding:7px 12px;border-radius:6px;cursor:pointer;font:inherit}
+nav button.on{background:#3a3a37;color:#fff}
+.spacer{flex:1}
+#inkbar{display:flex;gap:6px;align-items:flex-end;height:26px;cursor:pointer}
+#inkbar .ink{width:9px;height:24px;background:#333;border-radius:2px;position:relative;overflow:hidden}
+#inkbar .ink i{position:absolute;left:0;right:0;bottom:0}
+#pstate{font-size:12px;color:#ccc;cursor:pointer}
+.btn{border:1px solid #c9c6be;background:#fff;color:var(--ink);padding:7px 14px;border-radius:7px;cursor:pointer;font:inherit}
+.btn:hover{border-color:#999}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.btn.small{padding:3px 8px;font-size:12px}
+.btn.dark{background:#3a3a37;border-color:#3a3a37;color:#fff}
+main{padding:16px 20px}
+.tab{display:none}.tab.on{display:block}
+.grid{display:grid;grid-template-columns:minmax(420px,1fr) minmax(380px,1.15fr);gap:16px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:16px}
+.card h2{font-size:13px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.6px;color:var(--mute);font-weight:600}
+label{display:inline-flex;align-items:center;gap:5px;margin:0 14px 8px 0}
+input[type=text],input[type=number],select{font:inherit;padding:5px 7px;border:1px solid #c9c6be;border-radius:6px;background:#fff}
+input[type=number]{width:70px}
+#drop{border:2px dashed #c9c6be;border-radius:10px;padding:22px;text-align:center;color:var(--mute);cursor:pointer;margin-bottom:10px}
+#drop.over{background:var(--acc2);border-color:var(--acc);color:var(--acc)}
+.item{display:grid;grid-template-columns:22px 54px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.item:first-child{border-top:0}
+.item img,.item .ph{width:54px;height:54px;object-fit:contain;background:#f0efea;border:1px solid var(--line);border-radius:4px}
+.item .nm{font-weight:600;word-break:break-all}
+.item .meta{color:var(--mute);font-size:12px}
+.item .ctl{display:flex;gap:6px;align-items:center}
+.item .ctl input{width:50px}
+.x{border:0;background:none;color:#999;font-size:16px;cursor:pointer}
+.tag{display:inline-block;padding:1px 6px;border-radius:4px;background:#eee;font-size:11px;font-weight:600;margin-right:4px}
+.tag.ff{background:#fdecea;color:var(--warn)}
+#sheets{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.sheet{text-align:center}
+.sheet .cap{font-size:12px;color:var(--mute);margin-top:4px}
+.sum{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.sum div{background:#f7f6f2;border-radius:8px;padding:8px 10px}
+.sum b{display:block;font-size:17px}
+.sum span{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.4px}
+.err{color:var(--warn);font-weight:600}
+pre{background:#1d1d1b;color:#e8e6df;padding:12px;border-radius:8px;white-space:pre-wrap;font-size:12px;max-height:340px;overflow:auto}
+table{border-collapse:collapse;width:100%}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{font-size:11px;text-transform:uppercase;color:var(--mute);letter-spacing:.4px}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.inkrow{display:flex;align-items:center;gap:10px;margin:6px 0}
+.inkrow .bar{flex:1;max-width:280px;height:14px;background:#eee;border-radius:4px;overflow:hidden}
+.inkrow .bar i{display:block;height:100%}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pill{padding:3px 10px;border-radius:20px;background:#fff3cd;color:#7a5b00;font-size:12px;font-weight:600}
+.pill.off{display:none}
+.hint{color:var(--mute);font-size:12px}
+.modal{position:fixed;inset:0;top:0;left:0;right:0;bottom:0;background:rgba(20,20,18,.35);display:flex;align-items:center;justify-content:center;z-index:99}
+.modal .box{background:#fff;border-radius:12px;padding:20px 22px;min-width:340px;max-width:520px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.modal .msg{font-size:14px;margin-bottom:14px;white-space:pre-wrap}
+.modal .box.big{text-align:center;padding:34px 40px}
+.modal .box.big .msg{font-size:28px;font-weight:700;margin-bottom:22px}
+.modal .box.big .msg:before{content:"🥩";display:block;font-size:54px;margin-bottom:8px}
+.modal .box.big .bt{justify-content:center}
+.tag.rot{background:#e8f0fb;color:#1f5fbf}
+.rbtn{font-size:15px;line-height:1;padding:4px 8px}
+.rbtn.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.item .ctl select{max-width:110px}
+.item img{transition:transform .15s}
+.modal .inp{width:100%;margin-bottom:14px;padding:7px 9px}
+.modal .bt{display:flex;justify-content:flex-end;gap:8px}
+body.native header{padding-top:10px}
+</style></head>
+<body>
+<header>
+  <svg width="22" height="22" viewBox="0 0 64 64" aria-hidden="true" style="flex:none">
+    <rect x="1.5" y="1.5" width="61" height="61" rx="14" fill="#fff" stroke="#d0d0d0" stroke-width="1.5"/>
+    <g transform="translate(32,32)"><polygon points="-3,-20 3,-20 3,-3 0,0 -3,-3" fill="#00a0e3"/>
+    <polygon points="20,-3 20,3 3,3 0,0 3,-3" fill="#e5007e"/><polygon points="3,20 -3,20 -3,3 0,0 3,3" fill="#ffdd00"/>
+    <polygon points="-20,3 -20,-3 -3,-3 0,0 -3,3" fill="#1d1d1b"/></g></svg>
+  <h1>Print+</h1><span class="sub" id="ver"></span>
+  <nav>
+    <button data-t="stampa" class="on">Stampa</button>
+    <button data-t="stato">Stato e coda</button>
+    <button data-t="registro">Registro</button>
+    <button data-t="imp">Impostazioni</button>
+  </nav>
+  <div class="spacer"></div>
+  <span id="pstate" title="Stato plotter"></span>
+  <div id="inkbar" title="Livelli inchiostro"></div>
+  <button class="btn small dark" onclick="esci()">Esci</button>
+</header>
+
+<main>
+<!-- ============================ STAMPA ============================ -->
+<section class="tab on" id="t-stampa">
+<div class="grid">
+<div>
+  <div class="card">
+    <h2>Tavole</h2>
+    <div class="row" style="margin-bottom:10px">
+      <label style="flex:1;margin:0">Commessa <input id="commessa" type="text" style="flex:1" placeholder="es. 2026-14 Concessionaria JLR"></label>
+    </div>
+    <div id="drop">Trascina qui i PDF oppure <u>clicca per sceglierli</u>
+</div>
+    <div class="row" style="margin-bottom:6px">
+      <span class="hint" id="count"></span><div class="spacer"></div>
+      <label style="margin:0">Applica a tutte:
+        <select id="allscale"><option value="">— scala —</option></select></label>
+      <select id="alltrans" title="Applica alle tavole selezionate"><option value="">— rotazione —</option>
+        <option value="r0">0°</option><option value="r90">90° ↻</option><option value="r180">180°</option><option value="r270">270° ↺</option>
+        <option value="mh">Rifletti ⇋</option><option value="mv">Rifletti ⇅</option><option value="m0">Togli riflessioni</option></select>
+      <button class="btn small" onclick="selAll(true)">Tutte</button>
+      <button class="btn small" onclick="selAll(false)">Nessuna</button>
+      <button class="btn small" onclick="svuota()">Svuota</button>
+    </div>
+    <div id="items"></div>
+  </div>
+
+  <div class="card">
+    <h2>Opzioni di stampa</h2>
+    <div class="row" style="margin-bottom:8px">
+      <label>Preset <select id="preset"><option value="">—</option></select></label>
+      <button class="btn small" onclick="salvaPreset()">Salva come preset</button>
+      <button class="btn small" onclick="eliminaPreset()">Elimina</button>
+    </div>
+    <label>Orientamento sul rotolo <select class="opt" id="orient">
+      <option value="verticale">Automatico verticale (consigliato)</option>
+      <option value="risparmio">Risparmio carta (lato lungo in larghezza)</option>
+      <option value="pdf">Come nel PDF (nessuna rotazione)</option></select></label><br>
+    <label><input type="checkbox" class="opt" id="nesting"> Affianca le tavole sul rotolo</label>
+    <label><input type="checkbox" class="opt" id="oversize"> Oversize (bordo bianco, nessun taglio)</label><br>
+    <label><input type="checkbox" class="opt" id="cutmarks"> Segni di taglio</label>
+    <label><input type="checkbox" class="opt" id="label"> Etichetta commessa/data</label><br>
+    <label>Colore <select class="opt" id="color"><option value="color">Colori</option><option value="monochrome">Scala di grigi</option></select></label>
+    <label>Qualità <select class="opt" id="quality"><option value="">Default</option><option value="3">Bozza</option><option value="4">Normale</option><option value="5">Alta</option></select></label>
+    <label>Spazio tra tavole <input class="opt" id="gap" type="number" min="0" step="1"> mm</label>
+    <label>Foglio max <input class="opt" id="max_len" type="number" min="300" step="100"> mm</label>
+  </div>
+</div>
+
+<div>
+  <div class="card">
+    <h2>Anteprima sul rotolo</h2>
+    <div class="sum">
+      <div><span>Rotolo</span><b id="s-m">–</b></div>
+      <div><span>Carta</span><b id="s-mq">–</b></div>
+      <div><span>Resa</span><b id="s-resa">–</b></div>
+      <div><span>Costo</span><b id="s-costo">–</b></div>
+    </div>
+    <div id="layerr" class="err"></div>
+    <div id="sheets"><span class="hint">Carica dei PDF per vedere l'impaginazione.</span></div>
+  </div>
+  <div class="card">
+    <div class="row">
+      <button class="btn pri" onclick="stampa()">Stampa</button>
+      <button class="btn" onclick="esporta()">Esporta PDF impaginato</button>
+      <label style="margin:0"><input type="checkbox" class="opt" id="dry_run"> Modalità prova</label>
+      <span class="pill" id="drypill">PROVA: non viene stampato nulla</span>
+    </div>
+    <pre id="out" style="display:none;margin-top:12px"></pre>
+  </div>
+</div>
+</div>
+</section>
+
+<!-- ============================ STATO ============================ -->
+<section class="tab" id="t-stato">
+<div class="grid">
+  <div class="card"><h2>Plotter</h2><div id="st-info" class="hint">Lettura in corso…</div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn small" onclick="stato()">Aggiorna</button>
+      <a class="btn small" id="ews" target="_blank" style="text-decoration:none;display:none">Pannello web del plotter</a>
+    </div></div>
+  <div class="card"><h2>Coda di stampa</h2><div id="st-queue" class="hint"></div></div>
+</div>
+</section>
+
+<!-- ============================ REGISTRO ============================ -->
+<section class="tab" id="t-registro">
+<div class="card"><h2>Consumi per commessa</h2>
+  <div id="reg"></div>
+  <div class="row" style="margin-top:12px"><button class="btn small" onclick="post('/api/reveal',{})">Mostra il file CSV nel Finder</button>
+  <span class="hint" id="logpath"></span></div>
+</div>
+</section>
+
+<!-- ============================ IMPOSTAZIONI ============================ -->
+<section class="tab" id="t-imp">
+<div class="grid">
+<div class="card"><h2>Stampante</h2>
+  <label>Coda di stampa <select class="opt" id="printer"></select></label><br>
+  <label>Indirizzo IP del plotter <input class="opt" id="printer_host" type="text" placeholder="automatico"></label>
+  <div class="hint" style="margin-bottom:10px">Serve solo per leggere inchiostri e stato. Lo trovi sul pannello del plotter (icona rete).</div>
+  <label>Larghezza rotolo <input class="opt" id="roll_width" type="number"> mm</label>
+  <label>Margine hardware <input class="opt" id="margin" type="number" step="0.5"> mm</label><br>
+  <label>Costo carta+inchiostro <input class="opt" id="costo_mq" type="number" step="0.1"> €/m²</label><br>
+  <label style="display:flex">Opzioni driver aggiuntive <input class="opt" id="extra" type="text" style="flex:1" placeholder="es. HPPaperType=Bond"></label>
+  <div class="row"><button class="btn small" onclick="opzioni()">Mostra opzioni del driver</button>
+    <button class="btn small" onclick="provaOrient()">Stampa foglio di prova orientamento</button></div>
+  <div class="hint" style="margin-top:6px">Il foglio di prova (420 × 297 mm, più largo che lungo) ha una freccia verso il bordo che deve uscire per primo.
+  Se esce ruotato o con la scritta storta, il driver ruota da solo i fogli orizzontali: usa «Automatico verticale».</div>
+  <pre id="optout" style="display:none;margin-top:10px"></pre>
+</div>
+<div class="card"><h2>Note</h2>
+  <p class="hint">Ogni foglio viene composto come PDF della misura esatta e inviato al driver in scala 100%. Il plotter non stampa nei primi 5 mm dal bordo: con «Oversize» la tavola resta intera.</p>
+  <p class="hint">«Affianca» raggruppa le tavole sul rotolo da 914 mm (es. due A2 o A1 + A3) e conta anche le copie. «Foglio max» limita la lunghezza di ogni foglio per comodità di taglio.</p>
+  <p class="hint">I file, il registro (<span id="logpath2"></span>) e le impostazioni restano su questo Mac.</p>
+</div>
+</div>
+</section>
+</main>
+
+<script>
+var S = {}, items = [], lastLayout = null, seq = 0, timer = null;
+var OPT = ['orient','printer','printer_host','roll_width','margin','gap','max_len','nesting','oversize','cutmarks','label','color','quality','extra','dry_run','costo_mq'];
+var SCALES = [['100','100%'],['pct:50','50%'],['pct:pct','% personalizzata…'],['fit:A0','Adatta A0'],['fit:A1','Adatta A1'],['fit:A2','Adatta A2'],['fit:A3','Adatta A3'],['fit:A4','Adatta A4']];
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+// ---------- ponte con l'app (Swift)
+var __cb={},__n=0;
+function call(path,data){return new Promise(function(res){var id=++__n;__cb[id]=res;
+  window.webkit.messageHandlers.pp.postMessage({id:id,path:path,data:data==null?null:JSON.stringify(data)})})}
+window.__reply=function(id,v){var f=__cb[id];delete __cb[id];if(f)f(v)};
+function api(u){return call(u,null)}
+function post(u,d){return call(u,d)}
+function num(v){return Math.round(v)}
+
+// ---------- tabs
+Array.prototype.forEach.call(document.querySelectorAll('nav button'),function(b){
+  b.onclick=function(){
+    Array.prototype.forEach.call(document.querySelectorAll('nav button'),function(x){x.classList.remove('on')});
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(x){x.classList.remove('on')});
+    b.classList.add('on'); $('t-'+b.getAttribute('data-t')).classList.add('on');
+    if(b.getAttribute('data-t')=='stato') stato();
+    if(b.getAttribute('data-t')=='registro') registro();
+  };
+});
+
+// ---------- impostazioni
+function readOpts(){var s={};OPT.forEach(function(k){var e=$(k);s[k]=e.type=='checkbox'?e.checked:(e.type=='number'?parseFloat(e.value||0):e.value)});return s}
+function writeOpts(s){OPT.forEach(function(k){var e=$(k);if(!e||s[k]===undefined)return;if(e.type=='checkbox')e.checked=!!s[k];else e.value=s[k]})}
+function onOpt(){S=readOpts();$('drypill').classList.toggle('off',!S.dry_run);post('/api/settings',S);relayout()}
+function fillPresets(){var p=(window.SETTINGS&&SETTINGS.presets)||{};$('preset').innerHTML='<option value="">—</option>'+Object.keys(p).map(function(n){return '<option>'+esc(n)+'</option>'}).join('')}
+$('preset').onchange=function(){var p=SETTINGS.presets[this.value];if(!p)return;writeOpts(p);onOpt()};
+function salvaPreset(){dlg('Nome del preset (es. "Tavole A1 b/n bozza"):',{input:'',cancel:true}).then(function(n){if(!n)return;
+  post('/api/preset',{name:n,values:readOpts()}).then(function(s){SETTINGS=s;fillPresets();$('preset').value=n})})}
+function eliminaPreset(){var n=$('preset').value;if(!n)return;dlg('Eliminare il preset "'+n+'"?',{cancel:true,ok:'Elimina'}).then(function(ok){if(!ok)return;
+  post('/api/preset',{name:n,delete:true}).then(function(s){SETTINGS=s;fillPresets()})})}
+
+function init(){
+  api('/api/init').then(function(r){
+    window.SETTINGS=r.settings;$('ver').textContent='v'+r.version;$('logpath').textContent=r.log;$('logpath2').textContent=r.log;
+    $('printer').innerHTML=r.printers.length?r.printers.map(function(p){return '<option>'+esc(p)+'</option>'}).join(''):'<option value="">(nessuna stampante installata)</option>';
+    writeOpts(r.settings);
+    if(!r.settings.printer){for(var i=0;i<r.printers.length;i++){if(/t6|designjet|hp/i.test(r.printers[i])){$('printer').value=r.printers[i];break}}}
+    S=readOpts();$('drypill').classList.toggle('off',!S.dry_run);
+    if(S.printer&&S.printer!=r.settings.printer)post('/api/settings',S);
+    fillPresets();
+    Array.prototype.forEach.call(document.querySelectorAll('.opt'),function(e){e.addEventListener('change',onOpt)});
+    $('allscale').innerHTML='<option value="">— scala —</option>'+SCALES.filter(function(s){return s[0]!='pct:pct'}).map(function(s){return '<option value="'+s[0]+'">'+s[1]+'</option>'}).join('');
+    stato(true);
+  });
+}
+
+// ---------- caricamento
+var drop=$('drop');
+drop.onclick=function(){call('/api/open',null)};
+// i PDF arrivano dall'app: trascinati nella finestra, sull'icona in alto o scelti con il pannello
+window.__added=function(r){
+  if(r.error){dlg(r.error);return}
+  r.pages.forEach(function(p,i){items.push({uid:++seq,file:r.id,name:r.name,page:i+1,w:p[0],h:p[1],fmt:p[2],copies:1,scale:'100',rot:0,mh:false,mv:false,sel:true})});
+  renderItems();relayout();
+};
+
+// ---------- elenco tavole
+function scaleOptions(cur){
+  var h='',found=false;
+  SCALES.forEach(function(s){if(s[0]==cur)found=true;h+='<option value="'+s[0]+'"'+(s[0]==cur?' selected':'')+'>'+s[1]+'</option>'});
+  if(!found)h='<option value="'+cur+'" selected>'+cur.replace('pct:','')+'%</option>'+h;
+  return h;
+}
+function renderItems(){
+  $('count').textContent=items.length?(items.filter(function(i){return i.sel}).length+' di '+items.length+' tavole selezionate'):'';
+  $('items').innerHTML=items.map(function(it,k){
+    return '<div class="item"><input type="checkbox" '+(it.sel?'checked':'')+' onchange="items['+k+'].sel=this.checked;renderItems();relayout()">'+
+      '<img src="/thumb/'+it.file+'/'+it.page+'.png" style="transform:rotate('+it.rot+'deg) scale('+(it.mh?-1:1)+','+(it.mv?-1:1)+')" onerror="this.outerHTML=\'<div class=ph></div>\'">'+
+      '<div><div class="nm">'+esc(it.name)+' <span class="meta">p.'+it.page+'</span></div>'+
+      '<div class="meta"><span class="tag'+(it.fmt=='fuori formato'?' ff':'')+'">'+esc(it.fmt)+'</span>'+(it.rot%180?num(it.h)+' × '+num(it.w):num(it.w)+' × '+num(it.h))+' mm'+(it.rot?' <span class="tag rot">'+it.rot+'°</span>':'')+(it.mh?' <span class="tag rot">specchio ⇋</span>':'')+(it.mv?' <span class="tag rot">specchio ⇅</span>':'')+'</div></div>'+
+      '<div class="ctl"><input type="number" min="1" value="'+it.copies+'" title="Copie" onchange="items['+k+'].copies=Math.max(1,parseInt(this.value)||1);relayout()">'+
+      '<select onchange="setScale('+k+',this.value)">'+scaleOptions(it.scale)+'</select>'+
+      '<select title="Rotazione" onchange="items['+k+'].rot=parseInt(this.value);renderItems();relayout()">'+[0,90,180,270].map(function(r){return '<option value="'+r+'"'+(it.rot==r?' selected':'')+'>'+(r==0?'0°':r==90?'90° ↻':r==180?'180°':'270° ↺')+'</option>'}).join('')+'</select>'+
+      '<button class="btn small rbtn'+(it.mh?' on':'')+'" title="Rifletti orizzontalmente (specchio sinistra/destra)" onclick="items['+k+'].mh=!items['+k+'].mh;renderItems();relayout()">⇋</button>'+
+      '<button class="btn small rbtn'+(it.mv?' on':'')+'" title="Rifletti verticalmente (specchio sopra/sotto)" onclick="items['+k+'].mv=!items['+k+'].mv;renderItems();relayout()">⇅</button>'+
+      '<button class="x" title="Rimuovi" onclick="items.splice('+k+',1);renderItems();relayout()">×</button></div></div>';
+  }).join('');
+}
+function setScale(k,v){
+  if(v=='pct:pct'){dlg('Percentuale di scala (es. 75):',{input:'75',cancel:true}).then(function(p){p=parseFloat(p);if(!p||p<=0){renderItems();return}
+    items[k].scale='pct:'+p;renderItems();relayout()});return}
+  items[k].scale=v;renderItems();relayout();
+}
+$('allscale').onchange=function(){var v=this.value;if(!v)return;items.forEach(function(i){if(i.sel)i.scale=v});this.value='';renderItems();relayout()};
+function ruota(k){items[k].rot=(items[k].rot+90)%360;renderItems();relayout()}
+$('alltrans').onchange=function(){var v=this.value;if(!v)return;items.forEach(function(i){if(!i.sel)return;
+  if(v.charAt(0)=='r')i.rot=parseInt(v.slice(1));else if(v=='mh')i.mh=!i.mh;else if(v=='mv')i.mv=!i.mv;else{i.mh=false;i.mv=false}});
+  this.value='';renderItems();relayout()};
+function selAll(b){items.forEach(function(i){i.sel=b});renderItems();relayout()}
+function svuota(){items=[];renderItems();relayout();$('out').style.display='none'}
+function selected(){return items.filter(function(i){return i.sel}).map(function(i){return {file:i.file,page:i.page,copies:i.copies,scale:i.scale,rot:i.rot,mh:i.mh,mv:i.mv}})}
+
+// ---------- impaginazione
+function relayout(){
+  clearTimeout(timer);
+  timer=setTimeout(function(){
+    var sel=selected();$('layerr').textContent='';
+    if(!sel.length){$('sheets').innerHTML='<span class="hint">Nessuna tavola selezionata.</span>';setSum(null);return}
+    post('/api/layout',{settings:S,items:sel}).then(function(r){
+      if(r.error){$('layerr').textContent=r.error;$('sheets').innerHTML='';setSum(null);return}
+      lastLayout=r;drawSheets(r.sheets);setSum(r.summary);
+    });
+  },150);
+}
+function setSum(s){
+  $('s-m').textContent=s?s.metri.toFixed(2)+' m':'–';
+  $('s-mq').textContent=s?s.mq_carta.toFixed(2)+' m²':'–';
+  $('s-resa').textContent=s?s.resa+'%':'–';
+  $('s-costo').textContent=s?(S.costo_mq?'€ '+s.costo.toFixed(2):'imposta €/m²'):'–';
+}
+function drawSheets(sheets){
+  var roll=S.roll_width, px=Math.min(300, Math.max(160, ($('sheets').clientWidth-40)/Math.min(sheets.length,2)));
+  var k=px/roll;
+  $('sheets').innerHTML=sheets.map(function(sh,i){
+    var W=roll*k,H=sh.length*k,g='';
+    g+='<rect x="0" y="0" width="'+W+'" height="'+H+'" fill="#e9e7e1"/>';
+    g+='<rect x="0" y="0" width="'+sh.across*k+'" height="'+H+'" fill="#fff" stroke="#bbb" stroke-width="1"/>';
+    sh.places.forEach(function(p){
+      var x=p.x*k,y=p.y*k,w=p.w*k,h=p.h*k,href='/thumb/'+p.file+'/'+p.page+'.png';
+      var A=((p.urot||0)-(p.rot?90:0)+360)%360, iw=A%180?h:w, ih=A%180?w:h;
+      var img='<g transform="translate('+(x+w/2)+','+(y+h/2)+') rotate('+A+') scale('+(p.mh?-1:1)+','+(p.mv?-1:1)+')"><image xlink:href="'+href+'" href="'+href+'" x="'+(-iw/2)+'" y="'+(-ih/2)+'" width="'+iw+'" height="'+ih+'" preserveAspectRatio="xMidYMid meet"/></g>';
+      g+='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="#f6f5f1"/>'+img+
+         '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="none" stroke="#1f5fbf" stroke-width="1"><title>'+esc(p.name)+' p.'+p.page+'</title></rect>'+
+         '<text x="'+(x+3)+'" y="'+(y+12)+'" font-size="10" font-weight="600" fill="#1f5fbf">'+esc(p.fmt)+'</text>';
+    });
+    return '<div class="sheet"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">'+g+'</svg>'+
+      '<div class="cap">Foglio '+(i+1)+' · '+num(sh.across)+' × '+num(sh.length)+' mm'+(sh.copies>1?' · ×'+sh.copies:'')+'</div></div>';
+  }).join('');
+}
+
+// ---------- stampa / esporta
+function stampa(){
+  var sel=selected();if(!sel.length)return dlg('Nessuna tavola selezionata.');
+  if(!S.printer)return dlg('Scegli la stampante in Impostazioni.');
+  var n=lastLayout?lastLayout.sheets.length:'?';
+  if(S.dry_run)return invia(sel);
+  dlg('Inviare '+n+(n==1?' foglio':' fogli')+' al plotter ('+(lastLayout?lastLayout.summary.metri:'?')+' m di rotolo)?',{cancel:true,ok:'Stampa'}).then(function(ok){if(ok)invia(sel)});
+}
+function invia(sel){
+  $('out').style.display='block';$('out').textContent='Preparazione dei fogli…';
+  post('/api/print',{settings:S,items:sel,commessa:$('commessa').value}).then(function(r){
+    $('out').textContent=r.error?('ERRORE: '+r.error):r.log;if(!S.dry_run)setTimeout(function(){stato(true)},3000);
+    if(r.ok)dlg('Ben fatto Bisteccone!',{big:true,ok:'Grazie'});
+    else if(!S.dry_run&&!r.error)dlg('Attenzione: almeno un foglio non è stato inviato. Controlla il riepilogo.');
+  });
+}
+function esporta(){
+  var sel=selected();if(!sel.length)return dlg('Nessuna tavola selezionata.');
+  $('out').style.display='block';$('out').textContent='Composizione del PDF…';
+  post('/api/export',{settings:S,items:sel,commessa:$('commessa').value}).then(function(r){
+    if(r.error){$('out').textContent='ERRORE: '+r.error;return}
+    $('out').textContent=r.saved?('PDF impaginato salvato ('+r.n+' fogli): '+r.saved):'Salvataggio annullato.';
+  });
+}
+
+// ---------- stato
+function stato(quiet){
+  api('/api/status?p='+encodeURIComponent(S.printer||'')+'&h='+encodeURIComponent(S.printer_host||'')).then(function(r){
+    var h='',bar='';
+    if(r.ipp){
+      var p=r.ipp;
+      h+='<div><b>'+esc(p.model||'Plotter')+'</b> — '+esc(p.state)+(p.reasons.length?' <span class="err">('+esc(p.reasons.join(', '))+')</span>':'')+'</div>';
+      if(p.message)h+='<div class="hint">'+esc(p.message)+'</div>';
+      p.alerts.forEach(function(a){h+='<div class="err">'+esc(a)+'</div>'});
+      p.markers.forEach(function(m){var l=m.level<0?0:m.level;
+        h+='<div class="inkrow"><span style="width:90px">'+esc(m.name)+'</span><div class="bar"><i style="width:'+l+'%;background:'+m.color+'"></i></div><span>'+(m.level<0?'?':m.level+'%')+'</span></div>';
+        bar+='<div class="ink" title="'+esc(m.name)+' '+m.level+'%"><i style="height:'+l+'%;background:'+m.color+'"></i></div>';});
+      if(p.media.length)h+='<div class="hint" style="margin-top:8px">Carta caricata: '+esc(p.media.join(', '))+'</div>';
+      if(p.firmware)h+='<div class="hint">Firmware: '+esc(p.firmware)+'</div>';
+      $('pstate').textContent=p.state+(p.reasons.length?' ⚠︎':'');
+    }else{
+      h='<div class="hint">Stato non disponibile'+(r.host?' da '+esc(r.host):'')+': '+esc(r.ipp_error||'')+'<br>Imposta l\'indirizzo IP del plotter in Impostazioni.</div>';
+      $('pstate').textContent='';
+    }
+    if(r.host){$('ews').href='http://'+r.host;$('ews').style.display='inline-block'}
+    $('st-info').innerHTML=h;$('inkbar').innerHTML=bar;
+    $('st-queue').innerHTML=r.queue.length?'<table><tr><th>Lavoro</th><th>Utente</th><th>Dimensione</th><th>Inviato</th><th></th></tr>'+
+      r.queue.map(function(j){return '<tr><td>'+esc(j.id)+'</td><td>'+esc(j.user)+'</td><td>'+esc(j.size)+'</td><td>'+esc(j.when)+'</td><td><button class="btn small" onclick="annulla(\''+esc(j.id)+'\')">Annulla</button></td></tr>'}).join('')+'</table>'
+      :'<span class="hint">Nessun lavoro in coda.</span>';
+  });
+}
+$('inkbar').onclick=$('pstate').onclick=function(){document.querySelector('nav button[data-t=stato]').click()};
+function annulla(id){dlg('Annullare il lavoro '+id+'?',{cancel:true,ok:'Annulla lavoro'}).then(function(ok){if(ok)post('/api/cancel',{id:id}).then(function(){stato()})})}
+setInterval(function(){if(!document.hidden)stato(true)},30000);
+
+// ---------- registro
+function registro(){
+  api('/api/registro').then(function(r){
+    if(!r.length){$('reg').innerHTML='<span class="hint">Nessuna stampa registrata.</span>';return}
+    var t={tavole:0,mq:0,metri:0,costo:0};
+    $('reg').innerHTML='<table><tr><th>Commessa</th><th>Ultima stampa</th><th class="n">Tavole</th><th class="n">m² tavole</th><th class="n">m rotolo</th><th class="n">Costo €</th></tr>'+
+      r.map(function(a){t.tavole+=a.tavole;t.mq+=a.mq;t.metri+=a.metri;t.costo+=a.costo;
+        return '<tr><td>'+esc(a.commessa)+'</td><td>'+esc(a.ultima)+'</td><td class="n">'+a.tavole+'</td><td class="n">'+a.mq.toFixed(2)+'</td><td class="n">'+a.metri.toFixed(2)+'</td><td class="n">'+a.costo.toFixed(2)+'</td></tr>'}).join('')+
+      '<tr><th>Totale</th><th></th><th class="n">'+t.tavole+'</th><th class="n">'+t.mq.toFixed(2)+'</th><th class="n">'+t.metri.toFixed(2)+'</th><th class="n">'+t.costo.toFixed(2)+'</th></tr></table>';
+  });
+}
+
+function provaOrient(){
+  if(!S.printer)return dlg('Scegli prima la coda della stampante.');
+  dlg(S.dry_run?'Modalità prova attiva: verrà solo mostrato il comando.':'Stampare il foglio di prova (circa 30 cm di rotolo)?',{cancel:true,ok:'Stampa prova'}).then(function(ok){if(!ok)return;
+    post('/api/testorient',{settings:S}).then(function(r){$('optout').style.display='block';$('optout').textContent=r.error?('ERRORE: '+r.error):r.log})})}
+function opzioni(){api('/api/options?p='+encodeURIComponent($('printer').value)).then(function(t){$('optout').style.display='block';$('optout').textContent=t||'(nessuna opzione)'})}
+function esci(){dlg('Chiudere Print+?',{cancel:true,ok:'Esci'}).then(function(ok){if(!ok)return;
+  post('/api/quit',{})})}
+window.addEventListener('resize',function(){if(lastLayout)drawSheets(lastLayout.sheets)});
+// ---------- finestre di dialogo interne (identiche in app e browser)
+function dlg(msg,o){o=o||{};return new Promise(function(res){
+  var bg=document.createElement('div');bg.className='modal';
+  bg.innerHTML='<div class="box'+(o.big?' big':'')+'"><div class="msg"></div>'+(o.input!==undefined?'<input type="text" class="inp">':'')+
+    '<div class="bt">'+(o.cancel?'<button class="btn c">Annulla</button>':'')+'<button class="btn pri k">'+esc(o.ok||'OK')+'</button></div></div>';
+  bg.querySelector('.msg').textContent=msg;document.body.appendChild(bg);
+  var inp=bg.querySelector('.inp');if(inp){inp.value=o.input;setTimeout(function(){inp.focus();inp.select()},30)}
+  function close(v){document.body.removeChild(bg);document.removeEventListener('keydown',key);res(v)}
+  function key(e){if(e.key=='Escape')close(o.input!==undefined?null:false);if(e.key=='Enter')close(inp?inp.value:true)}
+  document.addEventListener('keydown',key);
+  bg.querySelector('.k').onclick=function(){close(inp?inp.value:true)};
+  if(o.cancel)bg.querySelector('.c').onclick=function(){close(o.input!==undefined?null:false)};
+})}
+// ---------- integrazione con la finestra dell'app
+document.addEventListener('dragover',function(e){e.preventDefault()});
+document.addEventListener('drop',function(e){e.preventDefault()});
+$('ews').addEventListener('click',function(e){e.preventDefault();call('/api/apri',{url:this.href})});
+init();
+</script>
+</body></html>

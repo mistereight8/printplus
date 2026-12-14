@@ -1,0 +1,49 @@
+# Print+
+
+App per Mac per stampare le tavole PDF sul plotter **HP DesignJet T650 36"** (e in futuro sulla Epson WF-7110).
+Compatibile da **macOS 10.14 Mojave** fino all'ultimo macOS, su Mac Intel e Apple Silicon. Nessun Python, nessun componente esterno.
+
+## Funzioni
+
+- Icona con **quattro gocce CMYK** nella barra in alto: clic = finestra, clic destro = menu (stato e inchiostri del plotter,
+  coda, *Apri all'avvio del Mac*), **trascina i PDF sull'icona** per aprirli in Print+. Anche *Apri con > Print+* dal Finder.
+- Formato di ogni pagina riconosciuto (A0…A4, B, fuori formato); copie, scala (100%, %, adatta a A0…A4),
+  rotazione 0/90/180/270° e riflessione orizzontale/verticale per ogni tavola.
+- **Orientamento sul rotolo**: automatico verticale (consigliato, il driver non ruota), risparmio carta, come nel PDF.
+- **Tavole affiancate sul rotolo** (nesting) con copie, spazio tra tavole, lunghezza massima del foglio;
+  segni di taglio; etichetta con commessa e data.
+- Ogni foglio è composto come PDF della misura esatta e inviato al driver in scala 100%.
+- Anteprima sul rotolo, metri di rotolo, m² di carta, resa e costo.
+- Preset, registro per commessa (CSV in `Documenti/Print+`), esportazione del PDF impaginato.
+- Stato del plotter via rete (IPP): inchiostri, carta, avvisi; coda di stampa con annullamento.
+- Foglio di prova orientamento; modalità prova (mostra i comandi senza stampare).
+- A stampa inviata: «Ben fatto Bisteccone!».
+
+Registro, impostazioni e preset sono gli stessi di Signorstampatutto/Print+ 4 (cartella `Documenti/Print+`, ripresi da soli).
+
+## Compilazione
+
+Su GitHub parte da sola a ogni modifica (scheda **Actions**), con Xcode 26 o 16 (Xcode 27 non accetta più macOS < 12).
+A fine compilazione: **Releases** > ultima versione > `PrintPlus.zip`. Sul Mac, con Xcode: `./build.sh`.
+
+La compilazione esegue anche un autotest del motore (`PrintPlus --selftest cartella`): crea un PDF di prova,
+lo impagina in diversi modi e salva le immagini dei fogli nell'artefatto *selftest*.
+
+## Installazione
+
+1. Scompatta `PrintPlus.zip` e trascina `Print+.app` in **Applicazioni** (se c'era Print+ 4 o Signorstampatutto, cestinali).
+2. Primo avvio: tasto destro sull'app > *Apri* > *Apri* (l'app non è firmata con un account sviluppatore Apple).
+   In alternativa: `xattr -dr com.apple.quarantine /Applications/Print+.app`
+3. Il plotter deve essere aggiunto in *Preferenze di Sistema > Stampanti e Scanner*.
+
+## Struttura del codice
+
+| File | Contenuto |
+|---|---|
+| `Sources/Engine.swift` | Formati, impaginazione sul rotolo, composizione dei fogli (CoreGraphics), miniature |
+| `Sources/PrintSys.swift` | `lp`, `lpstat`, `cancel`; stato del plotter via IPP |
+| `Sources/Api.swift` | Impostazioni, preset, registro CSV, richieste dell'interfaccia |
+| `Sources/MainWindow.swift` | Finestra con l'interfaccia (WebKit) e ponte JavaScript ↔ Swift |
+| `Sources/Status.swift` | Icona nella barra in alto, menu, trascinamento, avvio all'accesso |
+| `Sources/SelfTest.swift` | Autotest usato dalla compilazione |
+| `Resources/ui.html` | Interfaccia |

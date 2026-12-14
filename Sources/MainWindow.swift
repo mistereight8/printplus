@@ -1,0 +1,267 @@
+import Cocoa
+import WebKit
+
+/// WKWebView che accetta PDF trascinati (anche nella finestra, oltre che sull'icona).
+final class DropWebView: WKWebView {
+    var onFiles: (([URL]) -> Void)?
+
+    private func pdfs(_ s: NSDraggingInfo) -> [URL] {
+        let urls = s.draggingPasteboard.readObjects(forClasses: [NSURL.self],
+                                                    options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return urls.filter { $0.pathExtension.lowercased() == "pdf" }
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        return pdfs(sender).isEmpty ? super.draggingEntered(sender) : .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        return pdfs(sender).isEmpty ? super.draggingUpdated(sender) : .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let u = pdfs(sender)
+        if u.isEmpty { return super.performDragOperation(sender) }
+        onFiles?(u)
+        return true
+    }
+}
+
+/// Finestra principale: l'interfaccia HTML (ui.html) con un ponte verso Swift.
+final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKURLSchemeHandler, WKNavigationDelegate, WKUIDelegate {
+    static let shared = MainWindow()
+
+    private var window: NSWindow?
+    private var web: DropWebView?
+    private var ready = false
+    private var pending: [URL] = []
+    private let work = DispatchQueue(label: "printplus.api", attributes: .concurrent)
+    private var stopped = Set<ObjectIdentifier>()
+
+    var isVisible: Bool { return window?.isVisible ?? false }
+
+    func show() {
+        if window == nil { build() }
+        NSApp.setActivationPolicy(.regular)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Apre la finestra e aggiunge dei PDF all'elenco.
+    func open(_ urls: [URL]) {
+        show()
+        if ready { add(urls) } else { pending += urls }
+    }
+
+    func choosePDFs() {
+        show()
+        let p = NSOpenPanel()
+        p.allowsMultipleSelection = true
+        p.canChooseDirectories = false
+        p.allowedFileTypes = ["pdf"]
+        p.message = "Scegli le tavole da stampare"
+        p.beginSheetModal(for: window!) { r in
+            if r == .OK { self.add(p.urls) }
+        }
+    }
+
+    private func build() {
+        let conf = WKWebViewConfiguration()
+        conf.setURLSchemeHandler(self, forURLScheme: "pp")
+        conf.userContentController.add(self, name: "pp")
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                         backing: .buffered, defer: false)
+        w.title = "Print+"
+        w.minSize = NSSize(width: 1000, height: 650)
+        w.isReleasedWhenClosed = false
+        w.delegate = self
+        w.setFrameAutosaveName("PrintPlusMain")
+        if w.frame.origin == .zero { w.center() }
+        let v = DropWebView(frame: w.contentView!.bounds, configuration: conf)
+        v.autoresizingMask = [.width, .height]
+        v.navigationDelegate = self
+        v.uiDelegate = self
+        v.onFiles = { [weak self] urls in self?.add(urls) }
+        v.registerForDraggedTypes([.fileURL])
+        w.contentView?.addSubview(v)
+        window = w
+        web = v
+        v.load(URLRequest(url: URL(string: "pp://app/index.html")!))
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        ready = true
+        if !pending.isEmpty { add(pending); pending = [] }
+    }
+
+    /// Link esterni (es. pannello web del plotter) nel browser.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let u = navigationAction.request.url, let s = u.scheme, s == "http" || s == "https" {
+            NSWorkspace.shared.open(u)
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let u = navigationAction.request.url { NSWorkspace.shared.open(u) }
+        return nil
+    }
+
+    // MARK: File
+
+    func add(_ urls: [URL]) {
+        work.async {
+            for u in urls {
+                let r = Api.shared.addFile(u)
+                DispatchQueue.main.async { self.js("window.__added(\(Bridge.json(r)))") }
+            }
+        }
+    }
+
+    private func js(_ code: String) {
+        web?.evaluateJavaScript(code, completionHandler: nil)
+    }
+
+    // MARK: Ponte JS -> Swift
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let m = message.body as? [String: Any] else { return }
+        let id = Int(dnum(m["id"]))
+        let path = dstr(m["path"])
+        var data: [String: Any] = [:]
+        if let s = m["data"] as? String, let d = s.data(using: .utf8),
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { data = o }
+
+        // richieste che aprono finestre del Mac: sul main thread
+        switch path {
+        case "/api/open":
+            choosePDFs(); reply(id, ["ok": true]); return
+        case "/api/apri":
+            if let u = URL(string: dstr(data["url"])) { NSWorkspace.shared.open(u) }
+            reply(id, ["ok": true]); return
+        case "/api/reveal":
+            let log = Api.shared.logURL
+            if FileManager.default.fileExists(atPath: log.path) {
+                NSWorkspace.shared.activateFileViewerSelecting([log])
+            } else {
+                NSWorkspace.shared.open(Api.shared.baseDir)
+            }
+            reply(id, ["ok": true]); return
+        case "/api/quit":
+            reply(id, ["ok": true])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
+            return
+        case "/api/close":
+            window?.performClose(nil); reply(id, ["ok": true]); return
+        default: break
+        }
+
+        work.async {
+            var res: Any
+            do {
+                res = try Api.shared.handle(path, data)
+            } catch let e as LayoutError {
+                res = ["error": e.message]
+            } catch {
+                res = ["error": "\(error)"]
+            }
+            if path == "/api/export", let r = res as? [String: Any], let p = r["path"] as? String {
+                DispatchQueue.main.async { self.saveExport(id, p, dstr(r["name"]), Int(dnum(r["n"]))) }
+                return
+            }
+            DispatchQueue.main.async { self.reply(id, res) }
+        }
+    }
+
+    private func saveExport(_ id: Int, _ path: String, _ name: String, _ n: Int) {
+        guard let w = window else { return }
+        let p = NSSavePanel()
+        p.nameFieldStringValue = name
+        p.allowedFileTypes = ["pdf"]
+        p.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+        p.beginSheetModal(for: w) { r in
+            guard r == .OK, let dest = p.url else { self.reply(id, ["saved": ""]); return }
+            let fm = FileManager.default
+            try? fm.removeItem(at: dest)
+            do {
+                try fm.copyItem(at: URL(fileURLWithPath: path), to: dest)
+                NSWorkspace.shared.activateFileViewerSelecting([dest])
+                self.reply(id, ["saved": dest.path, "n": n])
+            } catch {
+                self.reply(id, ["error": "salvataggio non riuscito: \(error.localizedDescription)"])
+            }
+        }
+    }
+
+    private func reply(_ id: Int, _ obj: Any) {
+        js("window.__reply(\(id), \(Bridge.json(obj)))")
+    }
+
+    // MARK: Schema pp:// (pagina e miniature)
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url else { return }
+        let key = ObjectIdentifier(urlSchemeTask)
+        let path = url.path
+
+        func send(_ data: Data?, _ mime: String) {
+            DispatchQueue.main.async {
+                if self.stopped.remove(key) != nil { return }
+                if let d = data {
+                    let r = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                            headerFields: ["Content-Type": mime, "Content-Length": "\(d.count)",
+                                                           "Cache-Control": "no-store"])!
+                    urlSchemeTask.didReceive(r)
+                    urlSchemeTask.didReceive(d)
+                    urlSchemeTask.didFinish()
+                } else {
+                    let r = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: [:])!
+                    urlSchemeTask.didReceive(r)
+                    urlSchemeTask.didFinish()
+                }
+            }
+        }
+
+        if path == "/" || path == "/index.html" {
+            let u = Bundle.main.url(forResource: "ui", withExtension: "html")
+            send(u.flatMap { try? Data(contentsOf: $0) }, "text/html; charset=utf-8")
+            return
+        }
+        let parts = path.split(separator: "/").map(String.init)   // thumb, <id>, <n>.png
+        if parts.count == 3, parts[0] == "thumb", let n = Int(parts[2].replacingOccurrences(of: ".png", with: "")) {
+            work.async { send(Api.shared.thumbnail(id: parts[1], page: n), "image/png") }
+            return
+        }
+        send(nil, "text/plain")
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+        stopped.insert(ObjectIdentifier(urlSchemeTask))
+    }
+}
+
+enum Bridge {
+    /// Oggetto -> testo JSON valido anche come espressione JavaScript.
+    static func json(_ obj: Any) -> String {
+        if let s = obj as? String {
+            if let d = try? JSONSerialization.data(withJSONObject: [s]), let t = String(data: d, encoding: .utf8) {
+                return String(t.dropFirst().dropLast())
+            }
+            return "\"\""
+        }
+        if JSONSerialization.isValidJSONObject(obj), let d = try? JSONSerialization.data(withJSONObject: obj),
+           let t = String(data: d, encoding: .utf8) {
+            return t.replacingOccurrences(of: "\u{2028}", with: "\\u2028").replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+        }
+        return "null"
+    }
+}

@@ -1,0 +1,97 @@
+import Cocoa
+import Quartz
+
+/// `PrintPlus --selftest <cartella>`: verifica del motore senza interfaccia (usata dalla compilazione su GitHub).
+enum SelfTest {
+    static func makeSource(_ url: URL) {
+        let sizes: [(Double, Double)] = [(841, 594), (420, 594), (297, 420), (297, 420), (1189, 841)]
+        var box = CGRect(x: 0, y: 0, width: 100, height: 100)
+        guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else { return }
+        for (i, s) in sizes.enumerated() {
+            var mb = CGRect(x: 0, y: 0, width: CGFloat(s.0) * MM, height: CGFloat(s.1) * MM)
+            let info = [kCGPDFContextMediaBox as String: NSData(bytes: &mb, length: MemoryLayout<CGRect>.size)]
+            ctx.beginPDFPage(info as CFDictionary)
+            ctx.setLineWidth(6)
+            ctx.setStrokeColor(NSColor.black.cgColor)
+            ctx.stroke(mb.insetBy(dx: 4, dy: 4))
+            ctx.move(to: .zero); ctx.addLine(to: CGPoint(x: mb.width, y: mb.height)); ctx.strokePath()
+            ctx.setFillColor(NSColor(calibratedRed: 0, green: 0.63, blue: 0.89, alpha: 1).cgColor)
+            ctx.fill(CGRect(x: 40, y: mb.height - 160, width: 120, height: 120))   // quadrato ciano in alto a sinistra
+            Composer.drawText(ctx, "TAVOLA \(i + 1)  \(Int(s.0))x\(Int(s.1))", at: CGPoint(x: 180, y: mb.height - 120), size: 70, bold: true)
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
+        // pagina 4 con rotazione /Rotate 90 (come molti PDF da AutoCAD)
+        if let d = PDFDocument(url: url), let p = d.page(at: 3) {
+            p.rotation = 90
+            d.write(to: url)
+        }
+    }
+
+    static func render(_ pdf: URL, prefix: URL) {
+        guard let d = PDFDocument(url: pdf) else { print("ERRORE: PDF non leggibile \(pdf.path)"); return }
+        for i in 0..<d.pageCount {
+            guard let p = d.page(at: i) else { continue }
+            let b = p.bounds(for: .mediaBox)
+            let k: CGFloat = 900 / max(b.width, b.height)
+            let img = p.thumbnail(of: NSSize(width: b.width * k, height: b.height * k), for: .mediaBox)
+            if let t = img.tiffRepresentation, let r = NSBitmapImageRep(data: t),
+               let png = r.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: prefix.path + "_\(i + 1).png"))
+            }
+        }
+    }
+
+    static func run(_ dir: String) -> Int32 {
+        let out = URL(fileURLWithPath: dir)
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let src = out.appendingPathComponent("sorgente.pdf")
+        makeSource(src)
+        let api = Api.shared
+        let r = api.addFile(src)
+        guard let id = r["id"] as? String else { print("ERRORE caricamento: \(r)"); return 1 }
+        print("Pagine lette:", r["pages"] ?? "")
+        render(src, prefix: out.appendingPathComponent("00_sorgente"))
+
+        func items(_ extra: [Int: [String: Any]] = [:]) -> [[String: Any]] {
+            return (1...5).map { n in
+                var it: [String: Any] = ["file": id, "page": n, "copies": 1, "scale": "100", "rot": 0, "mh": false, "mv": false]
+                for (k, v) in extra[n] ?? [:] { it[k] = v }
+                return it
+            }
+        }
+        let cases: [(String, [String: Any], [[String: Any]])] = [
+            ("01_affianca_verticale", ["nesting": true, "orient": "verticale", "label": true], items()),
+            ("02_affianca_risparmio", ["nesting": true, "orient": "risparmio"], items()),
+            ("03_singoli_comePDF", ["nesting": false, "orient": "pdf"], items()),
+            ("04_rotazioni_specchi", ["nesting": false, "orient": "pdf"],
+             items([1: ["rot": 90], 2: ["mh": true], 3: ["mv": true], 4: ["rot": 180, "mh": true], 5: ["scale": "fit:A3"]])),
+        ]
+        var fails = 0
+        for (name, st, its) in cases {
+            do {
+                let lay = try api.handle("/api/layout", ["settings": st, "items": its]) as! [String: Any]
+                let sheets = lay["sheets"] as! [[String: Any]]
+                print(name, "fogli:", sheets.map { "\(Int(dnum($0["across"])))x\(Int(dnum($0["length"])))" }, "riepilogo:", lay["summary"] ?? "")
+                let ex = try api.job(["settings": st, "items": its, "commessa": "Prova " + name], export: true)
+                let p = URL(fileURLWithPath: ex["path"] as! String)
+                render(p, prefix: out.appendingPathComponent(name))
+            } catch let e as LayoutError {
+                print("ERRORE", name, e.message); fails += 1
+            } catch {
+                print("ERRORE", name, error); fails += 1
+            }
+        }
+        do {
+            let t = out.appendingPathComponent("05_prova_orientamento.pdf")
+            try Composer.testSheet(to: t)
+            render(t, prefix: out.appendingPathComponent("05_prova_orientamento"))
+        } catch { print("ERRORE foglio di prova", error); fails += 1 }
+        // IPP: richiesta ben formata e lettura di una risposta finta
+        let parsed = IPP.parse(Data([2, 0, 0, 0, 0, 0, 0, 1, 0x01, 0x04,
+                                     0x23, 0, 13] + Array("printer-state".utf8) + [0, 4, 0, 0, 0, 3] + [0x03]))
+        print("IPP:", IPP.summarize(parsed.attrs)["state"] ?? "?")
+        print(fails == 0 ? "SELFTEST OK" : "SELFTEST CON ERRORI: \(fails)")
+        return fails == 0 ? 0 : 1
+    }
+}

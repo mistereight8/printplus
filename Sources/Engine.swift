@@ -1,0 +1,422 @@
+import Cocoa
+import Quartz
+
+/// Punti tipografici per millimetro.
+let MM: CGFloat = 72.0 / 25.4
+
+// MARK: - Formati
+
+enum Formats {
+    static let tolerance = 3.0
+    /// nome, lato corto, lato lungo (mm)
+    static let list: [(String, Double, Double)] = [
+        ("A0", 841, 1189), ("A1", 594, 841), ("A2", 420, 594), ("A3", 297, 420), ("A4", 210, 297),
+        ("B1", 707, 1000), ("B2", 500, 707), ("B3", 353, 500),
+        ("A0+", 914, 1292), ("A1+", 610, 914), ("2A0", 1189, 1682),
+    ]
+
+    static func size(_ name: String) -> (Double, Double)? {
+        for f in list where f.0 == name { return (f.1, f.2) }
+        return nil
+    }
+
+    static func classify(_ w: Double, _ h: Double) -> String {
+        let a = min(w, h), b = max(w, h)
+        for f in list where abs(a - f.1) <= tolerance && abs(b - f.2) <= tolerance { return f.0 }
+        return "fuori formato"
+    }
+}
+
+// MARK: - Valori da JSON
+
+func dnum(_ v: Any?, _ def: Double = 0) -> Double {
+    if let n = v as? NSNumber { return n.doubleValue }
+    if let s = v as? String, let d = Double(s.replacingOccurrences(of: ",", with: ".")) { return d }
+    return def
+}
+
+func dbool(_ v: Any?) -> Bool {
+    if let n = v as? NSNumber { return n.boolValue }
+    if let s = v as? String { return s == "1" || s == "true" }
+    return false
+}
+
+func dstr(_ v: Any?, _ def: String = "") -> String {
+    if let s = v as? String { return s }
+    if let n = v as? NSNumber { return n.stringValue }
+    return def
+}
+
+func r1(_ x: Double) -> Double { return (x * 10).rounded() / 10 }
+func r2(_ x: Double) -> Double { return (x * 100).rounded() / 100 }
+func r3(_ x: Double) -> Double { return (x * 1000).rounded() / 1000 }
+
+// MARK: - File PDF caricati
+
+final class LoadedPDF {
+    let id: String
+    let url: URL
+    let name: String
+    let doc: PDFDocument
+    /// dimensioni "come appare" (rotazione della pagina applicata), mm
+    var pages: [(w: Double, h: Double, fmt: String)] = []
+
+    init?(url: URL) {
+        guard let d = PDFDocument(url: url), d.pageCount > 0 else { return nil }
+        id = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).lowercased()
+        self.url = url
+        doc = d
+        name = url.deletingPathExtension().lastPathComponent
+        for i in 0..<d.pageCount {
+            guard let p = d.page(at: i) else { continue }
+            let b = p.bounds(for: .cropBox)
+            var w = Double(b.width / MM), h = Double(b.height / MM)
+            if ((p.rotation % 360) + 360) % 180 == 90 { swap(&w, &h) }
+            pages.append((r1(w), r1(h), Formats.classify(w, h)))
+        }
+    }
+}
+
+// MARK: - Impaginazione
+
+struct Piece {
+    var ref: String
+    var bw: Double
+    var bh: Double
+    var copies: Int
+    var name: String
+}
+
+struct Place {
+    var ref: String
+    var x: Double
+    var y: Double
+    var w: Double
+    var h: Double
+    var rot: Bool
+}
+
+struct Sheet {
+    var across: Double
+    var length: Double
+    var copies: Int
+    var places: [Place]
+}
+
+/// Come la tavola sta nel suo riquadro: scala e scostamento del contenuto (mm).
+struct Ref {
+    var file: LoadedPDF
+    var page: Int
+    var w: Double          // dimensioni "come appare" prima della rotazione manuale
+    var h: Double
+    var fmt: String
+    var urot: Int
+    var mh: Bool
+    var mv: Bool
+    var bw: Double         // riquadro occupato
+    var bh: Double
+    var s: Double
+    var ox: Double
+    var oy: Double
+}
+
+struct LayoutError: Error { let message: String }
+
+enum Layout {
+    /// Riquadro occupato dalla tavola. scale: "100" | "pct:NN" | "fit:A3"
+    static func effective(_ w0: Double, _ h0: Double, scale: String, urot: Int)
+        -> (bw: Double, bh: Double, s: Double, ox: Double, oy: Double) {
+        var w = w0, h = h0
+        if urot % 180 == 90 { swap(&w, &h) }
+        if scale.hasPrefix("pct:") {
+            let s = max(1.0, dnum(String(scale.dropFirst(4)), 100)) / 100.0
+            return (w * s, h * s, s, 0, 0)
+        }
+        if scale.hasPrefix("fit:"), let f = Formats.size(String(scale.dropFirst(4))) {
+            let (tw, th) = w > h ? (f.1, f.0) : (f.0, f.1)
+            let s = min(tw / w, th / h)
+            return (tw, th, s, (tw - w * s) / 2, (th - h * s) / 2)
+        }
+        return (w, h, 1, 0, 0)
+    }
+
+    static func layout(_ pieces: [Piece], _ st: [String: Any]) throws -> [Sheet] {
+        let roll = dnum(st["roll_width"], 914)
+        let m = dnum(st["margin"], 5)
+        let label = dbool(st["label"]) ? 8.0 : 0.0
+        let mode = dstr(st["orient"], "verticale")
+
+        if !dbool(st["nesting"]) {
+            let b = dbool(st["oversize"]) ? m : 0
+            var sheets: [Sheet] = []
+            for p in pieces {
+                let W = p.bw + 2 * b, H = p.bh + 2 * b
+                if min(W, H) > roll {
+                    throw LayoutError(message: "\(p.name) non entra nel rotolo da \(Int(roll)) mm")
+                }
+                let rot: Bool
+                if mode == "pdf" {
+                    rot = W > roll
+                } else if mode == "verticale" {
+                    rot = W > H
+                } else if max(W, H) <= roll {
+                    rot = H > W
+                } else {
+                    rot = W > roll
+                }
+                let pw = rot ? p.bh : p.bw, ph = rot ? p.bw : p.bh
+                sheets.append(Sheet(across: pw + 2 * b, length: ph + 2 * b + label, copies: p.copies,
+                                    places: [Place(ref: p.ref, x: b, y: b, w: pw, h: ph, rot: rot)]))
+            }
+            return sheets
+        }
+
+        let g = dnum(st["gap"], 6)
+        let avail = roll - 2 * m
+        let maxLen = max(300.0, dnum(st["max_len"], 2500) - 2 * m - label)
+        var items: [Piece] = []
+        for p in pieces {
+            if min(p.bw, p.bh) > avail {
+                throw LayoutError(message: "\(p.name) non entra nel rotolo da \(Int(roll)) mm")
+            }
+            for _ in 0..<max(1, p.copies) { items.append(p) }
+        }
+        items.sort { a, b in
+            let ka = (max(a.bw, a.bh), min(a.bw, a.bh)), kb = (max(b.bw, b.bh), min(b.bw, b.bh))
+            return ka.0 != kb.0 ? ka.0 > kb.0 : ka.1 > kb.1
+        }
+
+        final class Col { var x: Double; var w: Double; var used: Double
+            init(_ x: Double, _ w: Double, _ u: Double) { self.x = x; self.w = w; used = u } }
+        final class Shelf { var y: Double; var h: Double; var usedW: Double; var cols: [Col]
+            init(_ y: Double, _ h: Double, _ u: Double, _ c: [Col]) { self.y = y; self.h = h; usedW = u; cols = c } }
+        final class SheetB { var shelves: [Shelf] = []; var places: [Place] = [] }
+
+        func orients(_ p: Piece) -> [(Double, Double, Bool)] {
+            var o: [(Double, Double, Bool)] = [(p.bw, p.bh, false)]
+            if abs(p.bw - p.bh) > 0.1 { o.append((p.bh, p.bw, true)) }
+            if mode == "pdf" {
+                o = p.bw <= avail + 0.01 ? o.filter { !$0.2 } : o.filter { $0.2 }
+            }
+            return o
+        }
+
+        var sheets: [SheetB] = []
+        for p in items {
+            var best: (Double, String, SheetB, Shelf, Col?, Double, Double, Bool)?
+            for sh in sheets {
+                for shelf in sh.shelves {
+                    for (a, l, rot) in orients(p) {
+                        for col in shelf.cols where a <= col.w + 0.01 && col.used + g + l <= shelf.h + 0.01 {
+                            let waste = (col.w - a) * l
+                            if best == nil || waste < best!.0 { best = (waste, "stack", sh, shelf, col, a, l, rot) }
+                        }
+                        if shelf.usedW + g + a <= avail + 0.01 && l <= shelf.h + 0.01 {
+                            let waste = (shelf.h - l) * a
+                            if best == nil || waste < best!.0 { best = (waste, "col", sh, shelf, nil, a, l, rot) }
+                        }
+                    }
+                }
+            }
+            if let b = best {
+                let (_, kind, sh, shelf, col, a, l, rot) = b
+                var x = 0.0, y = 0.0
+                if kind == "stack", let c = col {
+                    x = c.x; y = shelf.y + c.used + g
+                    c.used += g + l
+                } else {
+                    x = shelf.usedW + g; y = shelf.y
+                    shelf.cols.append(Col(x, a, l))
+                    shelf.usedW = x + a
+                }
+                sh.places.append(Place(ref: p.ref, x: m + x, y: m + y, w: a, h: l, rot: rot))
+                continue
+            }
+            // nuovo ripiano
+            let os = orients(p)
+            let choice: (Double, Double, Bool)
+            if mode == "risparmio" {
+                choice = os.max { ($0.0 <= avail + 0.01 ? $0.0 : -1) < ($1.0 <= avail + 0.01 ? $1.0 : -1) }!
+            } else {
+                choice = os.min { ($0.0 <= avail + 0.01 ? $0.0 : 1e9) < ($1.0 <= avail + 0.01 ? $1.0 : 1e9) }!
+            }
+            let (a, l, rot) = choice
+            var target: SheetB? = sheets.last
+            var y = 0.0
+            if let t = target, let last = t.shelves.last {
+                y = last.y + last.h + g
+                if y + l > maxLen { target = nil }
+            }
+            if target == nil {
+                let nb = SheetB()
+                sheets.append(nb)
+                target = nb
+                y = 0
+            }
+            target!.shelves.append(Shelf(y, l, a, [Col(0, a, l)]))
+            target!.places.append(Place(ref: p.ref, x: m, y: m + y, w: a, h: l, rot: rot))
+        }
+
+        return sheets.map { sh in
+            let usedW = sh.shelves.map { $0.usedW }.max() ?? 0
+            let last = sh.shelves.last!
+            let across = usedW + 2 * m
+            var length = last.y + last.h + 2 * m + label
+            if mode == "verticale" { length = max(length, across) }
+            return Sheet(across: across, length: length, copies: 1, places: sh.places)
+        }
+    }
+}
+
+// MARK: - Composizione dei fogli in PDF
+
+enum Composer {
+    private static func t(_ a: CGAffineTransform, translate x: CGFloat, _ y: CGFloat) -> CGAffineTransform {
+        return a.concatenating(CGAffineTransform(translationX: x, y: y))
+    }
+
+    private static func t(_ a: CGAffineTransform, rotate deg: CGFloat) -> CGAffineTransform {
+        return a.concatenating(CGAffineTransform(rotationAngle: deg * .pi / 180))
+    }
+
+    private static func t(_ a: CGAffineTransform, scale sx: CGFloat, _ sy: CGFloat) -> CGAffineTransform {
+        return a.concatenating(CGAffineTransform(scaleX: sx, y: sy))
+    }
+
+    /// Porta il contenuto della pagina in coordinate "come appare", origine 0,0.
+    static func displayTransform(_ page: PDFPage) -> CGAffineTransform {
+        let cb = page.bounds(for: .cropBox)
+        let w = cb.width, h = cb.height
+        var tr = CGAffineTransform(translationX: -cb.minX, y: -cb.minY)
+        switch ((page.rotation % 360) + 360) % 360 {
+        case 90: tr = t(t(tr, rotate: -90), translate: 0, w)
+        case 180: tr = t(t(tr, rotate: 180), translate: w, h)
+        case 270: tr = t(t(tr, rotate: 90), translate: h, 0)
+        default: break
+        }
+        return tr
+    }
+
+    static func placeTransform(_ r: Ref, _ pl: Place, sheetHeight H: CGFloat) -> CGAffineTransform? {
+        guard let page = r.file.doc.page(at: r.page) else { return nil }
+        var tr = displayTransform(page)
+        let w0 = CGFloat(r.w) * MM, h0 = CGFloat(r.h) * MM
+        if r.mh { tr = t(t(tr, scale: -1, 1), translate: w0, 0) }
+        if r.mv { tr = t(t(tr, scale: 1, -1), translate: 0, h0) }
+        switch r.urot % 360 {
+        case 90: tr = t(t(tr, rotate: -90), translate: 0, w0)
+        case 180: tr = t(t(tr, rotate: 180), translate: w0, h0)
+        case 270: tr = t(t(tr, rotate: 90), translate: h0, 0)
+        default: break
+        }
+        tr = t(tr, scale: CGFloat(r.s), CGFloat(r.s))
+        tr = t(tr, translate: CGFloat(r.ox) * MM, CGFloat(r.oy) * MM)
+        if pl.rot { tr = t(t(tr, rotate: 90), translate: CGFloat(r.bh) * MM, 0) }
+        let X = CGFloat(pl.x) * MM
+        let Y = H - CGFloat(pl.y + pl.h) * MM
+        return t(tr, translate: X, Y)
+    }
+
+    static func drawText(_ ctx: CGContext, _ s: String, at p: CGPoint, size: CGFloat, bold: Bool = false) {
+        let ns = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ns
+        let font = NSFont(name: bold ? "Helvetica-Bold" : "Helvetica", size: size) ?? NSFont.systemFont(ofSize: size)
+        (s as NSString).draw(at: p, withAttributes: [.font: font, .foregroundColor: NSColor.black])
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    static func build(_ sheets: [Sheet], refs: [String: Ref], st: [String: Any], to url: URL, label: String) throws {
+        var box = CGRect(x: 0, y: 0, width: 100, height: 100)
+        guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else {
+            throw LayoutError(message: "impossibile creare il PDF")
+        }
+        let g = dnum(st["gap"], 6)
+        let m = dnum(st["margin"], 5)
+        for sh in sheets {
+            let W = CGFloat(sh.across) * MM, H = CGFloat(sh.length) * MM
+            var mb = CGRect(x: 0, y: 0, width: W, height: H)
+            let info = [kCGPDFContextMediaBox as String: NSData(bytes: &mb, length: MemoryLayout<CGRect>.size)]
+            ctx.beginPDFPage(info as CFDictionary)
+            var names: [String] = []
+            for pl in sh.places {
+                guard let r = refs[pl.ref], let page = r.file.doc.page(at: r.page), let cg = page.pageRef,
+                      let tr = placeTransform(r, pl, sheetHeight: H) else { continue }
+                ctx.saveGState()
+                ctx.concatenate(tr)
+                ctx.clip(to: page.bounds(for: .cropBox))
+                ctx.drawPDFPage(cg)
+                ctx.restoreGState()
+                names.append("\(r.file.name) p.\(r.page + 1)")
+                if dbool(st["cutmarks"]) {
+                    let L = CGFloat(min(4.0, dbool(st["nesting"]) ? g / 2 - 0.5 : 4.0)) * MM
+                    if L > 0.8 * MM {
+                        let X = CGFloat(pl.x) * MM, Y = H - CGFloat(pl.y + pl.h) * MM
+                        let x1 = X + CGFloat(pl.w) * MM, y1 = Y + CGFloat(pl.h) * MM
+                        ctx.saveGState()
+                        ctx.setStrokeColor(NSColor.black.cgColor)
+                        ctx.setLineWidth(0.3)
+                        for (cx, dx) in [(X, CGFloat(-1)), (x1, CGFloat(1))] {
+                            for (cy, dy) in [(Y, CGFloat(-1)), (y1, CGFloat(1))] {
+                                ctx.move(to: CGPoint(x: cx + dx * 0.5, y: cy)); ctx.addLine(to: CGPoint(x: cx + dx * L, y: cy))
+                                ctx.move(to: CGPoint(x: cx, y: cy + dy * 0.5)); ctx.addLine(to: CGPoint(x: cx, y: cy + dy * L))
+                            }
+                        }
+                        ctx.strokePath()
+                        ctx.restoreGState()
+                    }
+                }
+            }
+            if dbool(st["label"]) {
+                var txt = label + "   " + names.joined(separator: ", ")
+                if txt.count > 220 { txt = String(txt.prefix(217)) + "..." }
+                drawText(ctx, txt, at: CGPoint(x: CGFloat(m) * MM + 2, y: CGFloat(m + 2.5) * MM), size: 7)
+            }
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
+    }
+
+    /// Foglio di prova orientamento: freccia verso il bordo che esce per primo.
+    static func testSheet(to url: URL, across: Double = 420, length: Double = 297, margin: Double = 5) throws {
+        let W = CGFloat(across) * MM, H = CGFloat(length) * MM
+        var box = CGRect(x: 0, y: 0, width: W, height: H)
+        guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else {
+            throw LayoutError(message: "impossibile creare il PDF")
+        }
+        ctx.beginPDFPage(nil)
+        let m = CGFloat(margin + 3) * MM, cx = W / 2
+        ctx.setStrokeColor(NSColor.black.cgColor)
+        ctx.setFillColor(NSColor.black.cgColor)
+        ctx.setLineWidth(2)
+        ctx.stroke(CGRect(x: m, y: m, width: W - 2 * m, height: H - 2 * m))
+        ctx.move(to: CGPoint(x: cx, y: H * 0.30)); ctx.addLine(to: CGPoint(x: cx, y: H * 0.80)); ctx.strokePath()
+        ctx.move(to: CGPoint(x: cx, y: H - m - 8))
+        ctx.addLine(to: CGPoint(x: cx - 40, y: H * 0.76))
+        ctx.addLine(to: CGPoint(x: cx + 40, y: H * 0.76))
+        ctx.closePath(); ctx.fillPath()
+        drawText(ctx, "QUESTO BORDO DEVE USCIRE PER PRIMO", at: CGPoint(x: m + 20, y: H * 0.86), size: 22, bold: true)
+        drawText(ctx, "Foglio di prova Print+ - \(Int(across)) x \(Int(length)) mm (largo \(Int(across)) mm sul rotolo)",
+                 at: CGPoint(x: m + 20, y: H * 0.20), size: 14)
+        drawText(ctx, "Se la freccia punta verso il plotter e la scritta si legge dritta, l'orientamento è corretto.",
+                 at: CGPoint(x: m + 20, y: H * 0.13), size: 12)
+        drawText(ctx, "<- LARGHEZZA DEL ROTOLO ->", at: CGPoint(x: m + 20, y: m + 12), size: 12)
+        ctx.endPDFPage()
+        ctx.closePDF()
+    }
+}
+
+// MARK: - Miniature
+
+enum Thumbs {
+    static func png(_ f: LoadedPDF, page: Int, size: CGFloat = 360) -> Data? {
+        guard let p = f.doc.page(at: page) else { return nil }
+        let b = p.bounds(for: .cropBox)
+        var w = b.width, h = b.height
+        if ((p.rotation % 360) + 360) % 180 == 90 { swap(&w, &h) }
+        let k = size / max(w, h)
+        let img = p.thumbnail(of: NSSize(width: max(1, w * k), height: max(1, h * k)), for: .cropBox)
+        guard let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .png, properties: [:])
+    }
+}
