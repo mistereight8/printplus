@@ -510,7 +510,7 @@ enum Composer {
                     lab += String(format: " — SCALA 1:%.0f", n / d.k)
                 }
             }
-            let fs = max(6, min(10, RT / 10))
+            let fs = max(10, min(28, RT / 6))
             let tw = textWidth(lab, size: fs, bold: true)
             ctx.setFillColor(NSColor.white.cgColor)
             ctx.fill(CGRect(x: T.x - tw / 2 - 2, y: T.y - RT - fs * 1.6, width: tw + 4, height: fs * 1.3))

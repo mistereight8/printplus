@@ -54,3 +54,14 @@ lo impagina in diversi modi e salva le immagini dei fogli nell'artefatto *selfte
 | `Sources/Status.swift` | Icona nella barra in alto, menu, trascinamento, avvio all'accesso |
 | `Sources/SelfTest.swift` | Autotest usato dalla compilazione |
 | `Resources/ui.html` | Interfaccia |
+
+## Novità 5.1 — visore e strumenti
+- Visore (doppio clic o 🔍 sulla tavola): zoom, lente, righello in mm, misure con scala reale.
+- Calibra scala: due punti su una quota nota (es. 4,75 m) e la scala di stampa voluta → stampa esatta.
+- Porzione: un rettangolo diventa una nuova tavola (prova localizzata).
+- Dettaglio a lente: cerchio ingrandito ×k riportato sulla tavola, con la sua scala.
+- Smistamento per formato su più stampanti, o stampante scelta per singola tavola.
+- Segni di piegatura A4; timbro con testo libero, revisione, numerazione e logo.
+- Controllo preventivo dei PDF (protezione, font non incorporati, immagini a bassa risoluzione, pagine vuote).
+- File HP-GL/2 inviati direttamente al plotter; immagini a dimensione reale secondo i DPI.
+- Progetto di stampa (.printplus) da salvare e riaprire.
