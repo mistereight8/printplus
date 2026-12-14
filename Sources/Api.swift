@@ -62,26 +62,33 @@ final class Api {
     }
 
     /// Tipo di stampante: "rotolo" (plotter) o "fogli" (A4/A3). Default dal nome della coda.
-    func printerCfg(_ printer: String, _ s: [String: Any]) -> (type: String, paper: String) {
+    static let cfgKeys = ["type", "paper", "roll_width", "margin", "sheet_margin", "costo_mq", "costo_foglio", "printer_host", "extra"]
+
+    /// Impostazioni di una stampante: tipo ("rotolo" plotter / "fogli"), carta, rotolo, margini, costi, IP, opzioni driver.
+    /// Valori di partenza dal nome della coda e dalle impostazioni generali delle versioni precedenti.
+    func printerCfg(_ printer: String, _ s: [String: Any]) -> [String: Any] {
         let cfg = ((s["printers_cfg"] as? [String: Any])?[printer] as? [String: Any]) ?? [:]
-        var type = dstr(cfg["type"])
-        if type.isEmpty {
-            let roll = printer.range(of: "designjet|t6[0-9]0|t7|t8|t9|plotter|plot", options: [.regularExpression, .caseInsensitive]) != nil
-            type = roll || printer.isEmpty ? "rotolo" : "fogli"
-        }
-        // le Brother da ufficio sono quasi sempre solo A4
-        let defPaper = printer.range(of: "brother", options: .caseInsensitive) != nil ? "A4" : "auto"
-        return (type, dstr(cfg["paper"], defPaper))
+        let isRoll = printer.isEmpty || printer.range(of: "designjet|t6[0-9]0|t7|t8|t9|plotter|plot",
+                                                      options: [.regularExpression, .caseInsensitive]) != nil
+        var out: [String: Any] = [
+            "type": isRoll ? "rotolo" : "fogli",
+            "paper": "auto",
+            "roll_width": s["roll_width"] ?? 914, "margin": s["margin"] ?? 5, "sheet_margin": 5,
+            "costo_mq": isRoll ? (s["costo_mq"] ?? 0) : 0, "costo_foglio": 0,
+            "printer_host": isRoll ? (s["printer_host"] ?? "") : "", "extra": isRoll ? (s["extra"] ?? "") : "",
+        ]
+        for k in Api.cfgKeys { if let v = cfg[k] { out[k] = v } }
+        return out
     }
 
-    /// Impostazioni salvate + quelle inviate dall'interfaccia per questa richiesta (+ tipo della stampante scelta).
+    /// Impostazioni salvate + quelle inviate dall'interfaccia per questa richiesta + quelle della stampante scelta.
     func merged(_ data: [String: Any]) -> [String: Any] {
         var s = settings()
-        for (k, v) in (data["settings"] as? [String: Any]) ?? [:] { s[k] = v }
         let given = (data["settings"] as? [String: Any]) ?? [:]
+        for (k, v) in given { s[k] = v }
         let c = printerCfg(dstr(s["printer"]), s)
-        s["ptype"] = given["ptype"] ?? c.type
-        s["paper"] = given["paper"] ?? c.paper
+        for k in Api.cfgKeys { s[k == "type" ? "ptype" : k] = c[k] }
+        for k in ["ptype", "paper"] { if let v = given[k] { s[k] = v } }   // usato dall'autotest
         return s
     }
 
@@ -137,7 +144,8 @@ final class Api {
                 for p in s.places { if let r = refs[p.ref] { used += r.bw * r.bh * Double(s.copies) / 1e6 } }
             }
             return ["ptype": "fogli", "fogli": n, "metri": 0, "mq_tavole": r2(used), "mq_carta": r2(paper),
-                    "resa": paper > 0 ? Int((100 * used / paper).rounded()) : 0, "costo": r2(paper * dnum(st["costo_mq"]))]
+                    "resa": paper > 0 ? Int((100 * used / paper).rounded()) : 0,
+                    "costo": r2(dnum(st["costo_foglio"]) > 0 ? Double(n) * dnum(st["costo_foglio"]) : paper * dnum(st["costo_mq"]))]
         }
         let roll = dnum(st["roll_width"], 914)
         let metri = sheets.reduce(0.0) { $0 + $1.length * Double($1.copies) } / 1000
@@ -167,13 +175,18 @@ final class Api {
                 s = saveSettings(["printer": t])
             }
             var types: [String: Any] = [:]
-            for p in ps { let c = printerCfg(p, s); types[p] = ["type": c.type, "paper": c.paper] }
-            return ["printers": ps, "settings": s, "version": Api.version, "log": logURL.path, "ptypes": types]
+            for p in ps { types[p] = printerCfg(p, s) }
+            return ["printers": ps, "settings": s, "version": Api.version, "log": logURL.path, "pcfg": types]
 
         case "/api/printercfg":
-            var all = (settings()["printers_cfg"] as? [String: Any]) ?? [:]
-            all[dstr(data["printer"])] = ["type": dstr(data["type"], "rotolo"), "paper": dstr(data["paper"], "auto")]
-            return saveSettings(["printers_cfg": all, "printer": dstr(data["printer"])])
+            let s = settings()
+            let p = dstr(data["printer"])
+            var all = (s["printers_cfg"] as? [String: Any]) ?? [:]
+            var c = printerCfg(p, s)
+            for (k, v) in (data["values"] as? [String: Any]) ?? [:] where Api.cfgKeys.contains(k) { c[k] = v }
+            all[p] = c
+            saveSettings(["printers_cfg": all])
+            return c
 
         case "/api/settings":
             return saveSettings(data)
@@ -224,7 +237,7 @@ final class Api {
         case "/api/status":
             let s = settings()
             let pr = q["p"] ?? dstr(s["printer"])
-            var host = (q["h"] ?? dstr(s["printer_host"])).trimmingCharacters(in: .whitespaces)
+            var host = dstr(printerCfg(pr, s)["printer_host"]).trimmingCharacters(in: .whitespaces)
             if host.isEmpty { host = PrintSys.guessHost(pr) }
             var res: [String: Any] = ["queue": PrintSys.queue(pr), "host": host]
             do { res["ipp"] = try IPP.status(host: host) } catch let e as LayoutError { res["ipp_error"] = e.message }
@@ -281,7 +294,7 @@ final class Api {
         guard !dstr(st["printer"]).isEmpty else { throw LayoutError(message: "seleziona la coda della stampante") }
 
         var lines: [String] = [], rows: [[String]] = []
-        let roll = dnum(st["roll_width"], 914), cmq = dnum(st["costo_mq"])
+        let roll = dnum(st["roll_width"], 914), cmq = dnum(st["costo_mq"]), cfo = dnum(st["costo_foglio"])
         let lf = DateFormatter(); lf.dateFormat = "yyyy-MM-dd HH:mm"
         for (i, sh) in sheets.enumerated() {
             let pdf = outDir.appendingPathComponent(String(format: "%@_%@_foglio%02d.pdf", safe, st0, i + 1))
@@ -304,7 +317,8 @@ final class Api {
                 let fmt = rf.s == 1 ? rf.fmt : String(format: "%@ (scala %.0f%%)", rf.fmt, rf.s * 100)
                 rows.append([lf.string(from: now), commessa, "\(rf.file.name) p.\(rf.page + 1)", fmt, String(sh.copies),
                              dstr(st["color"]), String(r3(rf.bw * rf.bh / 1e6 * c)), String(sh.paper.isEmpty ? r3(sh.length / 1000 * share * c) : 0),
-                             String(r3(paper * share * c)), String(r2(paper * share * c * cmq)), esito])
+                             String(r3(paper * share * c)),
+                             String(r2(!sh.paper.isEmpty && cfo > 0 ? share * c * cfo : paper * share * c * cmq)), esito])
             }
         }
         if !rows.isEmpty {

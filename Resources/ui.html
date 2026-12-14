@@ -220,17 +220,27 @@ body.native header{padding-top:10px}
 <!-- ============================ IMPOSTAZIONI ============================ -->
 <section class="tab" id="t-imp">
 <div class="grid">
-<div class="card"><h2>Stampante</h2>
-  <div class="hint" style="margin-bottom:10px">La stampante si sceglie nella pagina Stampa, accanto al pulsante «Stampa».</div>
-  <label>Indirizzo IP del plotter <input class="opt" id="printer_host" type="text" placeholder="automatico"></label>
-  <div class="hint" style="margin-bottom:10px">Serve solo per leggere inchiostri e stato. Lo trovi sul pannello del plotter (icona rete).</div>
-  <label>Larghezza rotolo <input class="opt" id="roll_width" type="number"> mm</label>
-  <label>Margine hardware <input class="opt" id="margin" type="number" step="0.5"> mm</label><br>
-  <label>Costo carta+inchiostro <input class="opt" id="costo_mq" type="number" step="0.1"> €/m²</label><br>
-  <label style="display:flex">Opzioni driver aggiuntive <input class="opt" id="extra" type="text" style="flex:1" placeholder="es. HPPaperType=Bond"></label>
+<div class="card"><h2>Stampanti</h2>
+  <div class="row" style="margin-bottom:12px">
+    <label style="margin:0">Impostazioni di <select id="cfgp" style="min-width:220px"></select></label>
+    <select id="cfg_type" class="pcfg" data-k="type"><option value="rotolo">Plotter a rotolo</option><option value="fogli">Stampante a fogli</option></select>
+  </div>
+  <div class="cfg-rotolo">
+    <label>Larghezza rotolo <input class="pcfg" data-k="roll_width" type="number"> mm</label>
+    <label>Margine del plotter <input class="pcfg" data-k="margin" type="number" step="0.5"> mm</label><br>
+    <label>Costo carta e inchiostro <input class="pcfg" data-k="costo_mq" type="number" step="0.1"> €/m²</label>
+  </div>
+  <div class="cfg-fogli">
+    <label>Carta <select class="pcfg" data-k="paper"><option value="auto">Automatica (A4 o A3)</option><option value="A4">A4</option><option value="A3">A3</option><option value="A3+">A3+</option></select></label>
+    <label>Margine del foglio <input class="pcfg" data-k="sheet_margin" type="number" step="0.5"> mm</label><br>
+    <label>Costo a foglio <input class="pcfg" data-k="costo_foglio" type="number" step="0.01"> €</label>
+  </div>
+  <label>Indirizzo IP <input class="pcfg" data-k="printer_host" type="text" placeholder="automatico"></label>
+  <div class="hint" style="margin-bottom:10px">Serve solo per leggere inchiostri e stato. Lo trovi sul pannello della stampante, nelle impostazioni di rete.</div>
+  <label style="display:flex">Opzioni driver aggiuntive <input class="pcfg" data-k="extra" type="text" style="flex:1" placeholder="es. HPPaperType=Bond"></label>
   <div class="row"><button class="btn small" onclick="opzioni()">Mostra opzioni del driver</button>
-    <button class="btn small" onclick="provaOrient()">Stampa foglio di prova orientamento</button></div>
-  <div class="hint" style="margin-top:6px">Il foglio di prova (420 × 297 mm, più largo che lungo) ha una freccia verso il bordo che deve uscire per primo.
+    <button class="btn small cfg-rotolo" onclick="provaOrient()">Stampa foglio di prova orientamento</button></div>
+  <div class="hint cfg-rotolo" style="margin-top:6px">Il foglio di prova (420 × 297 mm, più largo che lungo) ha una freccia verso il bordo che deve uscire per primo.
   Se esce ruotato o con la scritta storta, il driver ruota da solo i fogli orizzontali: usa «Automatico verticale».</div>
   <pre id="optout" style="display:none;margin-top:10px"></pre>
 </div>
@@ -245,7 +255,7 @@ body.native header{padding-top:10px}
 
 <script>
 var S = {}, items = [], lastLayout = null, seq = 0, timer = null;
-var OPT = ['orient','printer','printer_host','roll_width','margin','gap','max_len','nesting','oversize','cutmarks','label','color','quality','extra','dry_run','costo_mq'];
+var OPT = ['orient','printer','gap','max_len','nesting','oversize','cutmarks','label','color','quality','dry_run'];
 var SCALES = [['100','100%'],['pct:50','50%'],['pct:pct','% personalizzata…'],['fit:A0','Adatta A0'],['fit:A1','Adatta A1'],['fit:A2','Adatta A2'],['fit:A3','Adatta A3'],['fit:A4','Adatta A4']];
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
@@ -272,16 +282,23 @@ Array.prototype.forEach.call(document.querySelectorAll('nav button'),function(b)
 // ---------- impostazioni
 function readOpts(){var s={};OPT.forEach(function(k){var e=$(k);s[k]=e.type=='checkbox'?e.checked:(e.type=='number'?parseFloat(e.value||0):e.value)});return s}
 function writeOpts(s){OPT.forEach(function(k){var e=$(k);if(!e||s[k]===undefined)return;if(e.type=='checkbox')e.checked=!!s[k];else e.value=s[k]})}
-var PTYPES={};
-function showPtype(){var c=PTYPES[$('printer').value]||{type:'rotolo',paper:'auto'};
+var PCFG={};
+function cur(){return PCFG[S.printer||$('printer').value]||{type:'rotolo',paper:'auto',roll_width:914,margin:5,costo_mq:0,costo_foglio:0,printer_host:''}}
+function showCfg(){var p=$('cfgp').value,c=PCFG[p]||{};
+  Array.prototype.forEach.call(document.querySelectorAll('.pcfg'),function(e){var v=c[e.getAttribute('data-k')];e.value=(v==null?'':v)});
+  var f=(c.type=='fogli');Array.prototype.forEach.call(document.querySelectorAll('.cfg-rotolo'),function(e){e.style.display=f?'none':''});
+  Array.prototype.forEach.call(document.querySelectorAll('.cfg-fogli'),function(e){e.style.display=f?'':'none'})}
+function saveCfg(p,values){return post('/api/printercfg',{printer:p,values:values}).then(function(c){PCFG[p]=c;
+  if(p==$('printer').value){showPtype();relayout();stato(true)} if(p==$('cfgp').value)showCfg()})}
+$('cfgp').onchange=showCfg;
+Array.prototype.forEach.call(document.querySelectorAll('.pcfg'),function(e){e.addEventListener('change',function(){
+  var v={},k=e.getAttribute('data-k');v[k]=e.type=='number'?parseFloat(e.value||0):e.value;saveCfg($('cfgp').value,v)})});
+function showPtype(){var c=PCFG[$('printer').value]||{type:'rotolo',paper:'auto'};
   $('ptype').value=c.type;$('paper').value=c.paper;document.body.classList.toggle('fogli',c.type=='fogli');
   $('prevtitle').textContent=c.type=='fogli'?'Anteprima dei fogli':'Anteprima sul rotolo'}
-function savePtype(){var p=$('printer').value;PTYPES[p]={type:$('ptype').value,paper:$('paper').value};
-  document.body.classList.toggle('fogli',PTYPES[p].type=='fogli');
-  $('prevtitle').textContent=PTYPES[p].type=='fogli'?'Anteprima dei fogli':'Anteprima sul rotolo';
-  post('/api/printercfg',{printer:p,type:PTYPES[p].type,paper:PTYPES[p].paper}).then(function(){relayout()})}
+function savePtype(){var p=$('printer').value;saveCfg(p,{type:$('ptype').value,paper:$('paper').value})}
 $('ptype').onchange=savePtype;$('paper').onchange=savePtype;
-$('printer').addEventListener('change',function(){showPtype();stato(true)});
+$('printer').addEventListener('change',function(){$('cfgp').value=$('printer').value;showCfg();showPtype();stato(true)});
 function onOpt(){S=readOpts();$('drypill').classList.toggle('off',!S.dry_run);post('/api/settings',S);relayout()}
 function fillPresets(){var p=(window.SETTINGS&&SETTINGS.presets)||{};$('preset').innerHTML='<option value="">—</option>'+Object.keys(p).map(function(n){return '<option>'+esc(n)+'</option>'}).join('')}
 $('preset').onchange=function(){var p=SETTINGS.presets[this.value];if(!p)return;writeOpts(p);onOpt()};
@@ -296,10 +313,11 @@ function init(){
     $('printer').innerHTML=r.printers.length?r.printers.map(function(p){return '<option>'+esc(p)+'</option>'}).join(''):'<option value="">(nessuna stampante installata)</option>';
     writeOpts(r.settings);
     if(!r.settings.printer){for(var i=0;i<r.printers.length;i++){if(/t6|designjet|hp/i.test(r.printers[i])){$('printer').value=r.printers[i];break}}}
-    PTYPES=r.ptypes||{};
+    PCFG=r.pcfg||{};
+    $('cfgp').innerHTML=$('printer').innerHTML;
     S=readOpts();$('drypill').classList.toggle('off',!S.dry_run);
     if(S.printer&&S.printer!=r.settings.printer)post('/api/settings',S);
-    showPtype();
+    showPtype();$('cfgp').value=$('printer').value;showCfg();
     fillPresets();
     Array.prototype.forEach.call(document.querySelectorAll('.opt'),function(e){e.addEventListener('change',onOpt)});
     $('allscale').innerHTML='<option value="">— scala —</option>'+SCALES.filter(function(s){return s[0]!='pct:pct'}).map(function(s){return '<option value="'+s[0]+'">'+s[1]+'</option>'}).join('');
@@ -413,10 +431,10 @@ function setSum(s){
   $('s-m').textContent=s?(s.ptype=='fogli'?s.fogli+' fogl'+(s.fogli==1?'io':'i'):s.metri.toFixed(2)+' m'):'–';
   $('s-mq').textContent=s?s.mq_carta.toFixed(2)+' m²':'–';
   $('s-resa').textContent=s?s.resa+'%':'–';
-  $('s-costo').textContent=s?(S.costo_mq?'€ '+s.costo.toFixed(2):'imposta €/m²'):'–';
+  $('s-costo').textContent=s?((cur().costo_mq||cur().costo_foglio)?'€ '+s.costo.toFixed(2):'imposta il costo'):'–';
 }
 function drawSheets(sheets){
-  var roll=S.roll_width;
+  var roll=cur().roll_width||914;
   if(document.body.classList.contains('fogli'))roll=Math.max.apply(null,sheets.map(function(s){return s.across}));
   var px=Math.min(300, Math.max(160, ($('sheets').clientWidth-40)/Math.min(sheets.length,2)));
   var k=px/roll;
@@ -465,7 +483,7 @@ function esporta(){
 
 // ---------- stato
 function stato(quiet){
-  api('/api/status?p='+encodeURIComponent(S.printer||'')+'&h='+encodeURIComponent(S.printer_host||'')).then(function(r){
+  api('/api/status?p='+encodeURIComponent(S.printer||'')).then(function(r){
     var h='',bar='';
     if(r.ipp){
       var p=r.ipp;
@@ -479,7 +497,7 @@ function stato(quiet){
       if(p.firmware)h+='<div class="hint">Firmware: '+esc(p.firmware)+'</div>';
       $('pstate').textContent=p.state+(p.reasons.length?' ⚠︎':'');
     }else{
-      h='<div class="hint">Stato non disponibile'+(r.host?' da '+esc(r.host):'')+': '+esc(r.ipp_error||'')+'<br>Imposta l\'indirizzo IP del plotter in Impostazioni.</div>';
+      h='<div class="hint">Stato non disponibile'+(r.host?' da '+esc(r.host):'')+': '+esc(r.ipp_error||'')+'<br>Imposta l\'indirizzo IP della stampante in Impostazioni.</div>';
       $('pstate').textContent='';
     }
     if(r.host){$('ews').href='http://'+r.host;$('ews').style.display='inline-block'}
