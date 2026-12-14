@@ -250,6 +250,34 @@ final class Api {
         case "/api/registro":
             return readLog()
 
+        case "/api/jobs":   // avanzamento dei lavori inviati + problemi della stampante
+            let s = settings()
+            let pr = dstr(data["printer"])
+            let ids = ((data["ids"] as? [Any]) ?? []).map { dstr($0) }
+            let queued = Set(PrintSys.queue(pr).map { dstr($0["id"]) })
+            let pending = ids.filter { queued.contains($0) }
+            let qs = PrintSys.queueState(pr)
+            var problems: [[String: Any]] = []
+            if !qs.enabled {
+                problems.append(["text": "La coda della stampante è in pausa" + (qs.message.isEmpty ? "" : ": " + qs.message), "error": true, "resume": true])
+            }
+            var host = dstr(printerCfg(pr, s)["printer_host"]).trimmingCharacters(in: .whitespaces)
+            if host.isEmpty { host = PrintSys.guessHost(pr) }
+            if !host.isEmpty, let ipp = try? IPP.status(host: host, timeout: 2, quick: true) {
+                for r in (ipp["reasons"] as? [String]) ?? [] {
+                    if let t = PrintSys.reasonText(r) { problems.append(["text": t.text, "error": t.error]) }
+                }
+                for a in (ipp["alerts"] as? [String]) ?? [] where !a.isEmpty { problems.append(["text": a, "error": false]) }
+            } else if qs.enabled && !qs.message.isEmpty && !pending.isEmpty {
+                problems.append(["text": qs.message, "error": false])
+            }
+            return ["pending": pending, "done": ids.count - pending.count, "total": ids.count,
+                    "printing": qs.printing, "problems": problems]
+
+        case "/api/resume":
+            let r = PrintSys.resume(dstr(data["printer"]))
+            return ["ok": r.0, "out": r.1]
+
         case "/api/cancel":
             let id = dstr(data["id"])
             guard id.range(of: "^[\\w.\\-]+-\\d+$", options: .regularExpression) != nil else {
@@ -268,7 +296,8 @@ final class Api {
     }
 
     /// Stampa o esporta. Per l'esportazione restituisce il percorso del PDF da salvare.
-    func job(_ data: [String: Any], export: Bool) throws -> [String: Any] {
+    func job(_ data: [String: Any], export: Bool,
+             progress: ((Int, Int, String) -> Void)? = nil) throws -> [String: Any] {
         let st = merged(data)
         let commessa = dstr(data["commessa"]).trimmingCharacters(in: .whitespaces)
         let now = Date()
@@ -293,11 +322,12 @@ final class Api {
         }
         guard !dstr(st["printer"]).isEmpty else { throw LayoutError(message: "seleziona la coda della stampante") }
 
-        var lines: [String] = [], rows: [[String]] = []
+        var lines: [String] = [], rows: [[String]] = [], ids: [String] = []
         let roll = dnum(st["roll_width"], 914), cmq = dnum(st["costo_mq"]), cfo = dnum(st["costo_foglio"])
         let lf = DateFormatter(); lf.dateFormat = "yyyy-MM-dd HH:mm"
         for (i, sh) in sheets.enumerated() {
             let pdf = outDir.appendingPathComponent(String(format: "%@_%@_foglio%02d.pdf", safe, st0, i + 1))
+            progress?(i, sheets.count, "Preparazione del foglio \(i + 1) di \(sheets.count)…")
             try pdfQueue.sync { try Composer.build([sh], refs: refs, st: st, to: pdf, label: label) }
             let args = PrintSys.lpArgs(st, pdf: pdf, across: sh.across, length: sh.length, copies: sh.copies, paper: sh.paper)
             let n = sh.places.count
@@ -306,8 +336,12 @@ final class Api {
                 lines.append("[PROVA] " + desc + "\n   " + PrintSys.shellLine(args))
                 continue
             }
+            progress?(i, sheets.count, "Invio del foglio \(i + 1) di \(sheets.count)…")
             let r = PrintSys.run("/usr/bin/lp", args)
             let esito = r.code == 0 ? "ok" : "errore"
+            if let m = r.out.range(of: "request id is ([^ ]+)", options: .regularExpression) {
+                ids.append(String(r.out[m].dropFirst("request id is ".count)))
+            }
             lines.append((r.code == 0 ? "OK      " : "ERRORE  ") + desc + " — " + r.out.trimmingCharacters(in: .whitespacesAndNewlines))
             let paper = (sh.paper.isEmpty ? sh.length * roll : sh.across * sh.length) / 1e6
             let share = 1.0 / Double(max(1, n))
@@ -326,7 +360,10 @@ final class Api {
             lines.append("\nRegistro aggiornato: " + logURL.path)
         }
         let ok = !rows.isEmpty && rows.allSatisfy { $0.last == "ok" }
-        return ["log": lines.joined(separator: "\n"), "summary": summary(sheets, refs, st), "ok": ok]
+        progress?(sheets.count, sheets.count, "Inviati \(sheets.count) fogli")
+        let failed = rows.filter { $0.last != "ok" }.count
+        return ["log": lines.joined(separator: "\n"), "summary": summary(sheets, refs, st), "ok": ok,
+                "ids": ids, "sheets": sheets.count, "failed": failed, "printer": dstr(st["printer"])]
     }
 
     // MARK: Registro CSV (stesso formato della versione precedente)

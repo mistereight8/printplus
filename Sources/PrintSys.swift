@@ -47,6 +47,47 @@ enum PrintSys {
         return jobs
     }
 
+    /// Stato della coda: abilitata/in pausa e messaggio del sistema di stampa.
+    static func queueState(_ printer: String) -> (enabled: Bool, printing: Bool, message: String) {
+        let out = run("/usr/bin/lpstat", ["-p", printer]).out
+        let lines = out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        let first = lines.first ?? ""
+        let enabled = !first.contains("disabled") && !first.contains("disabilitat")
+        let printing = first.contains("printing") || first.contains("stampa")
+        let msg = lines.dropFirst().filter { !$0.isEmpty && !$0.hasPrefix("Description") && !$0.hasPrefix("Alerts") }.joined(separator: " ")
+        return (enabled, printing, msg)
+    }
+
+    static func resume(_ printer: String) -> (Bool, String) {
+        let r = run("/usr/sbin/cupsenable", [printer])
+        return (r.code == 0, r.out)
+    }
+
+    /// Motivi di blocco della stampante (IPP printer-state-reasons) in italiano. nil = solo informativo.
+    static func reasonText(_ r: String) -> (text: String, error: Bool)? {
+        let k = r.replacingOccurrences(of: "-error", with: "").replacingOccurrences(of: "-warning", with: "")
+            .replacingOccurrences(of: "-report", with: "")
+        let map: [String: (String, Bool)] = [
+            "media-empty": ("Carta esaurita: carica la carta", true),
+            "media-needed": ("Carica la carta richiesta", true),
+            "media-jam": ("Carta inceppata", true),
+            "media-low": ("Carta quasi finita", false),
+            "door-open": ("Sportello aperto", true), "cover-open": ("Coperchio aperto", true),
+            "input-tray-missing": ("Cassetto della carta mancante", true),
+            "marker-supply-empty": ("Inchiostro esaurito", true),
+            "marker-supply-low": ("Inchiostro in esaurimento", false),
+            "toner-empty": ("Toner esaurito", true), "toner-low": ("Toner in esaurimento", false),
+            "marker-waste-full": ("Serbatoio di manutenzione pieno", true),
+            "offline": ("Stampante non in linea", true), "shutdown": ("Stampante spenta", true),
+            "connecting-to-device": ("Collegamento alla stampante in corso…", false),
+            "paused": ("Stampante in pausa", true), "stopped": ("Stampante ferma", true),
+            "other": ("Errore della stampante: controlla il display", true),
+        ]
+        if let t = map[k] { return (t.0, t.1 && !r.hasSuffix("-warning") && !r.hasSuffix("-report")) }
+        if r.hasSuffix("-error") { return ("Errore: " + k, true) }
+        return nil
+    }
+
     static func cancel(_ id: String) -> String {
         return run("/usr/bin/cancel", [id]).out
     }
@@ -148,11 +189,11 @@ enum IPP {
         return (status, out)
     }
 
-    static func status(host: String, timeout: TimeInterval = 4) throws -> [String: Any] {
+    static func status(host: String, timeout: TimeInterval = 4, quick: Bool = false) throws -> [String: Any] {
         let h = host.trimmingCharacters(in: .whitespaces)
-        guard !h.isEmpty else { throw LayoutError(message: "indirizzo del plotter non impostato") }
+        guard !h.isEmpty else { throw LayoutError(message: "indirizzo della stampante non impostato") }
         var lastErr = "nessuna risposta"
-        for path in ["/ipp/print", "/ipp/printer", "/ipp"] {
+        for path in quick ? ["/ipp/print"] : ["/ipp/print", "/ipp/printer", "/ipp"] {
             guard let url = URL(string: "http://\(h):631\(path)") else { continue }
             var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
             req.httpMethod = "POST"

@@ -203,7 +203,13 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
         work.async {
             var res: Any
             do {
-                res = try Api.shared.handle(path, data)
+                if path == "/api/print" {
+                    res = try Api.shared.job(data, export: false) { i, n, msg in
+                        DispatchQueue.main.async { self.js("window.__progress && window.__progress(\(i), \(n), \(Bridge.json(msg)))") }
+                    }
+                } else {
+                    res = try Api.shared.handle(path, data)
+                }
             } catch let e as LayoutError {
                 res = ["error": e.message]
             } catch {

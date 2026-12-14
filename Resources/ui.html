@@ -68,7 +68,13 @@ body:not(.fogli) .fogli-only{display:none}
 .modal .msg{font-size:14px;margin-bottom:14px;white-space:pre-wrap}
 .modal .box.big{text-align:center;padding:34px 40px}
 .modal .box.big .msg{font-size:28px;font-weight:700;margin-bottom:22px}
-.modal .box.big .msg:before{content:"🥩";display:block;font-size:54px;margin-bottom:8px}
+.prog{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#faf9f6}
+.pbar{height:8px;background:#e6e4de;border-radius:5px;overflow:hidden;margin:8px 0 4px}
+.pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
+.prog.ok .pbar i{background:var(--ok)}.prog.err .pbar i{background:var(--warn)}
+.prog.ok #prog-t{color:var(--ok)}.prog.err #prog-t{color:var(--warn)}
+.perr{margin-top:6px;padding:7px 10px;border-radius:7px;background:#fdecea;color:var(--warn);font-weight:600}
+.perr.warn{background:#fff3cd;color:#7a5b00;font-weight:500}
 .modal .box.big .bt{justify-content:center}
 .tag.rot{background:#e8f0fb;color:#1f5fbf}
 .seg{display:inline-flex;border:1px solid #c9c6be;border-radius:7px;overflow:hidden}
@@ -189,6 +195,14 @@ body.native header{padding-top:10px}
       <button class="btn" onclick="esporta()">Esporta PDF impaginato</button>
       <label style="margin:0"><input type="checkbox" class="opt" id="dry_run"> Modalità prova</label>
       <span class="pill" id="drypill">PROVA: non viene stampato nulla</span>
+    </div>
+    <div id="prog" class="prog" style="display:none">
+      <div class="row"><b id="prog-t"></b><div class="spacer"></div><span id="prog-s" class="hint"></span></div>
+      <div class="pbar"><i id="prog-b"></i></div>
+      <div id="prog-err"></div>
+      <div class="row" style="margin-top:8px"><button id="prog-cancel" class="btn small">Annulla stampa</button>
+        <button id="prog-det" class="btn small">Dettagli</button><div class="spacer"></div>
+        <button id="prog-close" class="btn small">Chiudi</button></div>
     </div>
     <pre id="out" style="display:none;margin-top:12px"></pre>
   </div>
@@ -464,14 +478,51 @@ function stampa(){
   var sm=lastLayout?lastLayout.summary:null;
   dlg('Inviare '+n+(n==1?' foglio':' fogli')+' a «'+S.printer+'»'+(sm?(sm.ptype=='fogli'?'':' ('+sm.metri+' m di rotolo)'):'')+'?',{cancel:true,ok:'Stampa'}).then(function(ok){if(ok)invia(sel)});
 }
+// ---------- avanzamento della stampa
+var JOB=null;
+function prog(t,s,frac,state){$('prog').style.display='block';$('prog-t').textContent=t;$('prog-s').textContent=s||'';
+  $('prog-b').style.width=Math.round(Math.max(0,Math.min(1,frac))*100)+'%';$('prog').className='prog '+(state||'')}
+function progErr(list){
+  $('prog-err').innerHTML=(list||[]).map(function(p){return '<div class="perr'+(p.error?'':' warn')+'">'+(p.error?'⚠︎ ':'')+esc(p.text)+
+    (p.resume?' <button class="btn small" onclick="riprendi()">Riprendi la coda</button>':'')+'</div>'}).join('')}
+window.__progress=function(i,n,msg){prog(msg,n?('foglio '+Math.min(i+1,n)+' di '+n):'',n?(i/n)*0.4:0,'')};
 function invia(sel){
-  $('out').style.display='block';$('out').textContent='Preparazione dei fogli…';
+  if(JOB&&JOB.timer)clearInterval(JOB.timer);
+  JOB=null;progErr([]);$('out').style.display='none';
+  $('prog-cancel').style.display=S.dry_run?'none':'';
+  prog('Preparazione dei fogli…','',0,'');
   post('/api/print',{settings:S,items:sel,commessa:$('commessa').value}).then(function(r){
-    $('out').textContent=r.error?('ERRORE: '+r.error):r.log;if(!S.dry_run)setTimeout(function(){stato(true)},3000);
-    if(r.ok)dlg('Ben fatto Bisteccone!',{big:true,ok:'Grazie'});
-    else if(!S.dry_run&&!r.error)dlg('Attenzione: almeno un foglio non è stato inviato. Controlla il riepilogo.');
+    $('out').textContent=r.error?('ERRORE: '+r.error):r.log;
+    if(r.error){prog('Stampa non riuscita','',1,'err');progErr([{text:r.error,error:true}]);$('prog-cancel').style.display='none';return}
+    if(S.dry_run){prog('Modalità prova: nessun foglio inviato','vedi i comandi in «Dettagli»',1,'ok');$('out').style.display='block';return}
+    if(r.failed){progErr([{text:r.failed+' fogli'+' non sono stati accettati dal sistema di stampa: vedi «Dettagli»',error:true}]);$('out').style.display='block'}
+    JOB={ids:r.ids||[],total:r.sheets||0,printer:r.printer,timer:null};
+    if(!JOB.ids.length){prog(r.failed?'Stampa non riuscita':'Inviato',' ',1,r.failed?'err':'ok');$('prog-cancel').style.display='none';return}
+    prog('Inviati '+JOB.ids.length+' fogli a «'+JOB.printer+'»','in attesa della stampante',0.4,'');
+    seguiStampa();JOB.timer=setInterval(seguiStampa,3000);
+    setTimeout(function(){stato(true)},3000);
   });
 }
+function seguiStampa(){
+  if(!JOB)return;var j=JOB;
+  post('/api/jobs',{printer:j.printer,ids:j.ids}).then(function(r){
+    if(JOB!==j||r.error)return;
+    var errs=(r.problems||[]).filter(function(p){return p.error});
+    progErr(r.problems);
+    if(!r.pending.length){clearInterval(j.timer);JOB=null;
+      prog('Stampa completata ✓',r.total+(r.total==1?' foglio':' fogli'),1,'ok');$('prog-cancel').style.display='none';stato(true);return}
+    var t=errs.length?'Stampa ferma':(r.printing?'In stampa…':'In coda…');
+    prog(t,'completati '+r.done+' di '+r.total,0.4+0.6*(r.done/Math.max(1,r.total)),errs.length?'err':'');
+  });
+}
+function riprendi(){if(!JOB)return;post('/api/resume',{printer:JOB.printer}).then(function(r){
+  if(!r.ok)dlg('Non sono riuscito a riprendere la coda: aprila da Preferenze di Sistema > Stampanti e Scanner > Apri coda di stampa e premi «Riprendi».\n\n'+(r.out||''));seguiStampa()})}
+$('prog-cancel').onclick=function(){if(!JOB)return;var j=JOB;
+  dlg('Annullare i fogli non ancora stampati?',{cancel:true,ok:'Annulla stampa'}).then(function(ok){if(!ok)return;
+    clearInterval(j.timer);JOB=null;var c=j.ids.map(function(id){return post('/api/cancel',{id:id})});
+    Promise.all(c).then(function(){prog('Stampa annullata','',1,'err');progErr([]);$('prog-cancel').style.display='none';stato(true)})})};
+$('prog-det').onclick=function(){$('out').style.display=$('out').style.display=='none'?'block':'none'};
+$('prog-close').onclick=function(){$('prog').style.display='none';$('out').style.display='none';if(JOB){clearInterval(JOB.timer);JOB=null}};
 function esporta(){
   var sel=selected();if(!sel.length)return dlg('Nessuna tavola selezionata.');
   $('out').style.display='block';$('out').textContent='Composizione del PDF…';

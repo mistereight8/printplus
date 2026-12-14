@@ -17,7 +17,7 @@ Compatibile da **macOS 10.14 Mojave** fino all'ultimo macOS, su Mac Intel e Appl
 - Preset, registro per commessa (CSV in `Documenti/Print+`), esportazione del PDF impaginato.
 - Stato del plotter via rete (IPP): inchiostri, carta, avvisi; coda di stampa con annullamento.
 - Foglio di prova orientamento; modalità prova (mostra i comandi senza stampare).
-- A stampa inviata: «Ben fatto Bisteccone!».
+- Avanzamento della stampa (preparazione, invio, lavori completati) e avvisi in chiaro: carta esaurita o inceppata, sportello aperto, inchiostro, coda in pausa (con «Riprendi la coda»), stampante non raggiungibile.
 
 Registro, impostazioni e preset sono gli stessi di Signorstampatutto/Print+ 4 (cartella `Documenti/Print+`, ripresi da soli).
 
