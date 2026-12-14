@@ -85,6 +85,8 @@ enum SelfTest {
              [["file": id, "page": 5, "copies": 1, "scale": "cal:50:0.5", "rot": 0,
                "details": [["cx": 300, "cy": 629, "r": 60, "k": 3, "tx": 900, "ty": 300]]],
               ["file": id, "page": 1, "copies": 1, "scale": "100", "rot": 0, "crop": [20, 20, 400, 250]]]),
+            ("16_correzione_colore", ["nesting": false, "orient": "pdf"],
+             [["file": id, "page": 1, "copies": 1, "scale": "pct:50", "rot": 0, "adj": [0.15, 1.3, 0.4]]]),
             ("04_rotazioni_specchi", ["nesting": false, "orient": "pdf"],
              items([1: ["rot": 90], 2: ["mh": true], 3: ["mv": true], 4: ["rot": 180, "mh": true], 5: ["scale": "fit:A3"]])),
         ]
@@ -107,6 +109,28 @@ enum SelfTest {
             try Composer.testSheet(to: t)
             render(t, prefix: out.appendingPathComponent("05_prova_orientamento"))
         } catch { print("ERRORE foglio di prova", error); fails += 1 }
+        // varianti, rilegatura a libretto, origami, anteprima reale
+        do {
+            func H(_ p: String, _ d: [String: Any]) -> [String: Any] {
+                do { return (try api.handle(p, d) as? [String: Any]) ?? [:] } catch let e as LayoutError { return ["error": e.message] } catch { return ["error": "\(error)"] }
+            }
+            for m in ["gru", "aeroplano", "rana", "barchetta"] {
+                let r = H("/api/origami", ["model": m, "paper": "A4"])
+                if let pth = (api.files[dstr(r["id"])]?.url) { render(pth, prefix: out.appendingPathComponent("17_origami_" + m)) }
+                else { print("ERRORE origami", m, r); fails += 1 }
+            }
+            let v = H("/api/variants", ["file": id, "page": 1, "format": "A3", "crop": [0, 0, 500, 350]])
+            if let pth = api.files[dstr(v["id"])]?.url { render(pth, prefix: out.appendingPathComponent("18_varianti")) } else { print("ERRORE varianti", v); fails += 1 }
+            let its: [[String: Any]] = (1...5).map { ["file": id, "page": $0] }
+            let b = H("/api/binding", ["items": its, "options": ["cover": true, "title": "Progetto di prova", "project": "2026-14",
+                                                                         "dividers": true, "odd": true, "booklet": true, "format": "A4"]])
+            print("Libretto:", b["n"] ?? b)
+            if let pth = api.files[dstr(b["id"])]?.url { render(pth, prefix: out.appendingPathComponent("19_libretto")) } else { fails += 1 }
+            let rr = H("/api/render", ["settings": ["nesting": false, "orient": "pdf", "ptype": "rotolo"],
+                                                "items": [["file": id, "page": 2, "copies": 1, "scale": "100"]], "sheet": 0, "px": 600])
+            print("Anteprima reale:", (dstr(rr["img"]).count > 1000) ? "OK" : "ERRATA \(rr)")
+            if dstr(rr["img"]).count < 1000 { fails += 1 }
+        }
         // immagini: 7 foto finte di proporzioni diverse, impaginate 4 per A4 e 6 per A3
         var imgs: [URL] = []
         let sizes: [(Int, Int)] = [(1600, 1200), (1200, 1600), (1920, 1080), (1000, 1000), (1600, 1200), (800, 1200), (2000, 1000)]

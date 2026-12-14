@@ -185,10 +185,11 @@ final class Api {
 
     // MARK: File
 
-    func addFile(_ url: URL) -> [String: Any] {
+    func addFile(_ url: URL, name: String? = nil) -> [String: Any] {
         return pdfQueue.sync {
             guard url.pathExtension.lowercased() == "pdf" else { return ["error": "\(url.lastPathComponent): non è un PDF"] }
             guard let f = LoadedPDF(url: url) else { return ["error": "\(url.lastPathComponent): PDF non leggibile"] }
+            if let n = name { f.name = n }
             files[f.id] = f
             return ["id": f.id, "name": f.name, "path": url.path, "pages": f.pages.map { [$0.w, $0.h, $0.fmt] as [Any] },
                     "checks": Checks.check(f)]
@@ -267,10 +268,16 @@ final class Api {
             if let c = crop { key += String(format: ":c%.1f,%.1f,%.1f,%.1f", c.minX, c.minY, c.width, c.height) }
             if !dets.isEmpty { key += ":d" + dets.map { String(format: "%.1f,%.1f,%.1f,%.2f,%.1f,%.1f", $0.cx, $0.cy, $0.r, $0.k, $0.tx, $0.ty) }.joined(separator: ";") }
             if dbool(it["fold"]) { key += ":f" }
+            var adj: [Double] = []
+            if let a = it["adj"] as? [Any], a.count >= 2 {
+                adj = a.map { dnum($0) }
+                if abs(adj[0]) < 0.001 && abs(adj[1] - 1) < 0.001 && (adj.count < 3 || abs(adj[2] - 1) < 0.001) { adj = [] }
+                else { key += ":a" + adj.map { String(format: "%.3f", $0) }.joined(separator: ",") }
+            }
             key += ":n\(n)"
             refs[key] = Ref(file: f, page: idx, w: cw, h: ch, fmt: crop == nil ? pg.fmt : "porzione", urot: urot, mh: mh, mv: mv,
                             bw: e.bw, bh: e.bh, s: e.s, ox: e.ox, oy: e.oy, scale: scale, pw: pg.w, ph: pg.h,
-                            crop: crop, details: dets, fold: dbool(it["fold"]), number: "TAV. \(n + 1)/\(items.count)")
+                            crop: crop, details: dets, fold: dbool(it["fold"]), number: "TAV. \(n + 1)/\(items.count)", adj: adj)
             pieces.append(Piece(ref: key, bw: e.bw, bh: e.bh, copies: max(1, Int(dnum(it["copies"], 1))),
                                 name: "\(f.name) p.\(idx + 1)"))
         }
@@ -305,11 +312,40 @@ final class Api {
                 }
             }
             if p.isEmpty { p = main }
+            let q = dstr(it["quality"])
+            if !q.isEmpty { p += "|q=" + q }
             if groups[p] == nil { order.append(p); groups[p] = [] }
             groups[p]!.append(it)
         }
         if order.isEmpty { return [(main, [])] }
         return order.map { ($0, groups[$0]!) }
+    }
+
+    /// "stampante|q=5" -> stampante e qualità del gruppo
+    func splitKey(_ k: String) -> (String, String) {
+        guard let r = k.range(of: "|q=") else { return (k, "") }
+        return (String(k[..<r.lowerBound]), String(k[r.upperBound...]))
+    }
+
+    /// Fogli disposti a mano (trascinati nell'anteprima) oppure impaginazione automatica.
+    func sheetsFor(_ pieces: [Piece], _ refs: [String: Ref], _ st: [String: Any], _ data: [String: Any]) throws -> [Sheet] {
+        let pr = dstr(st["printer"])
+        let man = ((data["manual"] as? [[String: Any]]) ?? []).filter { dstr($0["printer"]) == pr }
+        if man.isEmpty { return try Layout.layout(pieces, st) }
+        var out: [Sheet] = []
+        for m in man {
+            var places: [Place] = []
+            for p in (m["places"] as? [[String: Any]]) ?? [] {
+                let key = dstr(p["ref"])
+                guard let r = refs[key] else { throw LayoutError(message: "la disposizione a mano non corrisponde più alle tavole: rifalla") }
+                let rot = dbool(p["rot"])
+                places.append(Place(ref: key, x: dnum(p["x"]), y: dnum(p["y"]), w: rot ? r.bh : r.bw, h: rot ? r.bw : r.bh, rot: rot))
+            }
+            if places.isEmpty { continue }
+            out.append(Sheet(across: dnum(m["across"]), length: dnum(m["length"]), copies: max(1, Int(dnum(m["copies"], 1))),
+                             places: places, paper: dstr(m["paper"])))
+        }
+        return out
     }
 
     func mergeSummary(_ s: [[String: Any]]) -> [String: Any] {
@@ -394,16 +430,18 @@ final class Api {
 
         case "/api/layout":
             var allSheets: [[String: Any]] = [], sums: [[String: Any]] = []
-            for (pr, its) in splitByPrinter(data) {
+            for (key, its) in splitByPrinter(data) {
+                let (pr, q) = splitKey(key)
                 var d = data
                 var sts = (data["settings"] as? [String: Any]) ?? [:]
                 sts["printer"] = pr
+                if !q.isEmpty { sts["quality"] = q }
                 d["settings"] = sts
                 d["items"] = its
                 let st = merged(d)
                 let part: ([[String: Any]], [String: Any]) = try pdfQueue.sync {
                     let (refs, pieces) = try self.refs(its, st)
-                    let sheets = try Layout.layout(pieces, st)
+                    let sheets = try self.sheetsFor(pieces, refs, st, d)
                     let out: [[String: Any]] = sheets.map { sh in
                         ["across": sh.across, "length": sh.length, "copies": sh.copies, "paper": sh.paper,
                          "color": self.sheetColor(sh, refs, st), "printer": pr, "ptype": dstr(st["ptype"]),
@@ -424,6 +462,67 @@ final class Api {
                 sums.append(sm)
             }
             return ["sheets": allSheets, "summary": mergeSummary(sums), "groups": sums.count]
+
+        case "/api/render":
+            // anteprima reale del foglio n (composto come in stampa)
+            let want = Int(dnum(data["sheet"]))
+            var idx = 0
+            for (key, its) in splitByPrinter(data) {
+                let (pr, q) = splitKey(key)
+                var d = data, sts = (data["settings"] as? [String: Any]) ?? [:]
+                sts["printer"] = pr; if !q.isEmpty { sts["quality"] = q }
+                d["settings"] = sts; d["items"] = its
+                let st = merged(d)
+                let found: String? = try pdfQueue.sync {
+                    let (refs, pieces) = try self.refs(its, st)
+                    let sheets = try self.sheetsFor(pieces, refs, st, d)
+                    if want < idx + sheets.count {
+                        let url = self.outDir.appendingPathComponent("anteprima_\(want).pdf")
+                        try Composer.build([sheets[want - idx]], refs: refs, st: st, to: url, label: dstr(data["commessa"]))
+                        return Extra.png(fromPDF: url, maxPx: CGFloat(dnum(data["px"], 1600)))
+                    }
+                    idx += sheets.count
+                    return nil
+                }
+                if let f = found { return ["img": f] }
+            }
+            throw LayoutError(message: "foglio non trovato")
+
+        case "/api/variants":
+            let fid = dstr(data["file"])
+            let url = outDir.appendingPathComponent("varianti_\(stamp()).pdf")
+            let list: [[Double]] = try pdfQueue.sync {
+                guard let f = self.files[fid] else { throw LayoutError(message: "file non più disponibile") }
+                var crop: CGRect? = nil
+                if let c = data["crop"] as? [Any], c.count == 4 { crop = CGRect(x: dnum(c[0]), y: dnum(c[1]), width: dnum(c[2]), height: dnum(c[3])) }
+                return try Extra.variants(f, page: Int(dnum(data["page"], 1)) - 1, crop: crop, format: dstr(data["format"], "A3"), to: url)
+            }
+            var r = addFile(url, name: "Prova varianti.pdf"); r["variants"] = list
+            return r
+
+        case "/api/binding":
+            let url = outDir.appendingPathComponent("fascicolo_\(stamp()).pdf")
+            let n: Int = try pdfQueue.sync {
+                var pages: [(LoadedPDF, Int, CGRect?)] = []
+                for it in (data["items"] as? [[String: Any]]) ?? [] {
+                    guard let f = self.files[dstr(it["file"])] else { continue }
+                    var crop: CGRect? = nil
+                    if let c = it["crop"] as? [Any], c.count == 4 { crop = CGRect(x: dnum(c[0]), y: dnum(c[1]), width: dnum(c[2]), height: dnum(c[3])) }
+                    pages.append((f, Int(dnum(it["page"], 1)) - 1, crop))
+                }
+                var o = (data["options"] as? [String: Any]) ?? [:]
+                if dstr(o["logo"]).isEmpty { o["logo"] = settings()["logo"] }
+                return try Extra.binding(pages, o: o, to: url)
+            }
+            var r = addFile(url, name: dbool((data["options"] as? [String: Any])?["booklet"]) ? "Libretto.pdf" : "Fascicolo.pdf"); r["n"] = n
+            return r
+
+        case "/api/origami":
+            let m = dstr(data["model"], "gru")
+            let url = outDir.appendingPathComponent("origami_\(m)_\(stamp()).pdf")
+            try Extra.origamiPDF(m, paper: dstr(data["paper"], "A4"), to: url)
+            let r = addFile(url, name: "Origami " + m + ".pdf")
+            return r
 
         case "/api/print", "/api/export":
             return try job(data, export: path == "/api/export")
@@ -525,10 +624,12 @@ final class Api {
              progress: ((Int, Int, String) -> Void)? = nil) throws -> [String: Any] {
         let groups = splitByPrinter(data)
         var results: [[String: Any]] = []
-        for (gi, (pr, its)) in groups.enumerated() {
+        for (gi, (key, its)) in groups.enumerated() {
+            let (pr, q) = splitKey(key)
             var d = data
             var sts = (data["settings"] as? [String: Any]) ?? [:]
             sts["printer"] = pr
+            if !q.isEmpty { sts["quality"] = q }
             d["settings"] = sts
             d["items"] = its
             let pg: ((Int, Int, String) -> Void)? = progress.map { p in
@@ -557,7 +658,7 @@ final class Api {
             sheets += Int(dnum(r["sheets"])); failed += Int(dnum(r["failed"])); ok = ok && dbool(r["ok"])
         }
         return ["log": logs.joined(separator: "\n\n"), "ids": ids, "jobs": jobs, "sheets": sheets, "failed": failed,
-                "ok": ok, "printer": groups.map { $0.0 }.joined(separator: ", "),
+                "ok": ok, "printer": groups.map { splitKey($0.0).0 }.joined(separator: ", "),
                 "summary": mergeSummary(results.map { ($0["summary"] as? [String: Any]) ?? [:] })]
     }
 
@@ -575,7 +676,7 @@ final class Api {
 
         let (refs, pieces, sheets): ([String: Ref], [Piece], [Sheet]) = try pdfQueue.sync {
             let (r, p) = try self.refs((data["items"] as? [[String: Any]]) ?? [], st)
-            let sh = try Layout.layout(p, st)
+            let sh = try self.sheetsFor(p, r, st, data)
             return (r, p, sh)
         }
         _ = pieces

@@ -56,7 +56,7 @@ func r3(_ x: Double) -> Double { return (x * 1000).rounded() / 1000 }
 final class LoadedPDF {
     let id: String
     let url: URL
-    let name: String
+    var name: String
     let doc: PDFDocument
     /// dimensioni "come appare" (rotazione della pagina applicata), mm
     var pages: [(w: Double, h: Double, fmt: String)] = []
@@ -129,6 +129,7 @@ struct Ref {
     var details: [Detail] = []  // dettagli ingranditi a lente
     var fold: Bool = false      // segni di piega A4
     var number: String = ""     // numerazione "Tav. 3/12"
+    var adj: [Double] = []      // luminosità, contrasto, saturazione (vuoto = nessuna correzione)
 }
 
 /// Dettaglio a lente: cerchio (cx, cy, r) della pagina ingrandito k volte con centro in (tx, ty). Misure in mm dalla pagina.
@@ -470,7 +471,12 @@ enum Composer {
         ctx.saveGState()
         ctx.concatenate(pre)
         ctx.clip(to: page.bounds(for: .cropBox))
-        ctx.drawPDFPage(cg)
+        if !r.adj.isEmpty, let img = Adjust.image(page, cg, adj: r.adj) {
+            ctx.interpolationQuality = .high
+            ctx.draw(img, in: page.bounds(for: .cropBox))
+        } else {
+            ctx.drawPDFPage(cg)
+        }
         ctx.restoreGState()
         let ox = CGFloat(r.crop?.minX ?? 0), oy = CGFloat(r.crop?.minY ?? 0)
         for d in r.details {
