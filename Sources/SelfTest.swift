@@ -64,6 +64,7 @@ enum SelfTest {
             ("01_affianca_verticale", ["nesting": true, "orient": "verticale", "label": true], items()),
             ("02_affianca_risparmio", ["nesting": true, "orient": "risparmio"], items()),
             ("03_singoli_comePDF", ["nesting": false, "orient": "pdf"], items()),
+            ("08_fogli_auto", ["ptype": "fogli", "paper": "auto", "label": false], items([2: ["rot": 90]])),
             ("04_rotazioni_specchi", ["nesting": false, "orient": "pdf"],
              items([1: ["rot": 90], 2: ["mh": true], 3: ["mv": true], 4: ["rot": 180, "mh": true], 5: ["scale": "fit:A3"]])),
         ]

@@ -63,9 +63,14 @@ enum PrintSys {
         return ""
     }
 
-    static func lpArgs(_ st: [String: Any], pdf: URL, across: Double, length: Double, copies: Int) -> [String] {
+    static func lpArgs(_ st: [String: Any], pdf: URL, across: Double, length: Double, copies: Int, paper: String = "") -> [String] {
+        let media: String
+        switch paper {
+        case "A4", "A3": media = paper
+        default: media = "Custom.\(Int(across.rounded()))x\(Int(length.rounded()))mm"
+        }
         var a = ["-d", dstr(st["printer"]), "-n", String(max(1, copies)),
-                 "-o", "media=Custom.\(Int(across.rounded()))x\(Int(length.rounded()))mm",
+                 "-o", "media=" + media,
                  "-o", "fit-to-page=false", "-o", "print-scaling=none",
                  "-o", "orientation-requested=3", "-o", "nopdfAutoRotate",
                  "-o", "print-color-mode=" + (dstr(st["color"]) == "monochrome" ? "monochrome" : "color"),

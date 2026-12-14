@@ -61,10 +61,27 @@ final class Api {
         return s
     }
 
-    /// Impostazioni salvate + quelle inviate dall'interfaccia per questa richiesta.
+    /// Tipo di stampante: "rotolo" (plotter) o "fogli" (A4/A3). Default dal nome della coda.
+    func printerCfg(_ printer: String, _ s: [String: Any]) -> (type: String, paper: String) {
+        let cfg = ((s["printers_cfg"] as? [String: Any])?[printer] as? [String: Any]) ?? [:]
+        var type = dstr(cfg["type"])
+        if type.isEmpty {
+            let roll = printer.range(of: "designjet|t6[0-9]0|t7|t8|t9|plotter|plot", options: [.regularExpression, .caseInsensitive]) != nil
+            type = roll || printer.isEmpty ? "rotolo" : "fogli"
+        }
+        // le Brother da ufficio sono quasi sempre solo A4
+        let defPaper = printer.range(of: "brother", options: .caseInsensitive) != nil ? "A4" : "auto"
+        return (type, dstr(cfg["paper"], defPaper))
+    }
+
+    /// Impostazioni salvate + quelle inviate dall'interfaccia per questa richiesta (+ tipo della stampante scelta).
     func merged(_ data: [String: Any]) -> [String: Any] {
         var s = settings()
         for (k, v) in (data["settings"] as? [String: Any]) ?? [:] { s[k] = v }
+        let given = (data["settings"] as? [String: Any]) ?? [:]
+        let c = printerCfg(dstr(s["printer"]), s)
+        s["ptype"] = given["ptype"] ?? c.type
+        s["paper"] = given["paper"] ?? c.paper
         return s
     }
 
@@ -86,7 +103,8 @@ final class Api {
         }
     }
 
-    private func refs(_ items: [[String: Any]]) throws -> ([String: Ref], [Piece]) {
+    private func refs(_ items: [[String: Any]], _ st: [String: Any]) throws -> ([String: Ref], [Piece]) {
+        let fogli = dstr(st["ptype"]) == "fogli"
         var refs: [String: Ref] = [:], pieces: [Piece] = []
         for it in items {
             guard let f = files[dstr(it["file"])] else { throw LayoutError(message: "file non più disponibile: ricaricalo") }
@@ -96,7 +114,11 @@ final class Api {
             let scale = dstr(it["scale"], "100")
             let urot = ((Int(dnum(it["rot"])) % 360) + 360) % 360
             let mh = dbool(it["mh"]), mv = dbool(it["mv"])
-            let e = Layout.effective(pg.w, pg.h, scale: scale, urot: urot)
+            var e = Layout.effective(pg.w, pg.h, scale: scale, urot: urot)
+            if fogli {   // riduce la tavola al foglio, se serve
+                let k = Layout.sheetPaper(e.bw, e.bh, paper: dstr(st["paper"], "auto"), margin: dnum(st["sheet_margin"], 5)).s
+                if k < 1 { e = (e.bw * k, e.bh * k, e.s * k, e.ox * k, e.oy * k) }
+            }
             let key = "\(f.id):\(idx):\(scale):\(urot):\(mh ? 1 : 0)\(mv ? 1 : 0)"
             refs[key] = Ref(file: f, page: idx, w: pg.w, h: pg.h, fmt: pg.fmt, urot: urot, mh: mh, mv: mv,
                             bw: e.bw, bh: e.bh, s: e.s, ox: e.ox, oy: e.oy)
@@ -107,6 +129,16 @@ final class Api {
     }
 
     private func summary(_ sheets: [Sheet], _ refs: [String: Ref], _ st: [String: Any]) -> [String: Any] {
+        if dstr(st["ptype"]) == "fogli" {
+            var used = 0.0, paper = 0.0, n = 0
+            for s in sheets {
+                n += s.copies
+                paper += s.across * s.length * Double(s.copies) / 1e6
+                for p in s.places { if let r = refs[p.ref] { used += r.bw * r.bh * Double(s.copies) / 1e6 } }
+            }
+            return ["ptype": "fogli", "fogli": n, "metri": 0, "mq_tavole": r2(used), "mq_carta": r2(paper),
+                    "resa": paper > 0 ? Int((100 * used / paper).rounded()) : 0, "costo": r2(paper * dnum(st["costo_mq"]))]
+        }
         let roll = dnum(st["roll_width"], 914)
         let metri = sheets.reduce(0.0) { $0 + $1.length * Double($1.copies) } / 1000
         var used = 0.0
@@ -134,7 +166,14 @@ final class Api {
             if dstr(s["printer"]).isEmpty, let t = ps.first(where: { $0.range(of: "t6|designjet", options: [.regularExpression, .caseInsensitive]) != nil }) {
                 s = saveSettings(["printer": t])
             }
-            return ["printers": ps, "settings": s, "version": Api.version, "log": logURL.path]
+            var types: [String: Any] = [:]
+            for p in ps { let c = printerCfg(p, s); types[p] = ["type": c.type, "paper": c.paper] }
+            return ["printers": ps, "settings": s, "version": Api.version, "log": logURL.path, "ptypes": types]
+
+        case "/api/printercfg":
+            var all = (settings()["printers_cfg"] as? [String: Any]) ?? [:]
+            all[dstr(data["printer"])] = ["type": dstr(data["type"], "rotolo"), "paper": dstr(data["paper"], "auto")]
+            return saveSettings(["printers_cfg": all, "printer": dstr(data["printer"])])
 
         case "/api/settings":
             return saveSettings(data)
@@ -155,10 +194,10 @@ final class Api {
         case "/api/layout":
             let st = merged(data)
             return try pdfQueue.sync { () -> [String: Any] in
-                let (refs, pieces) = try self.refs((data["items"] as? [[String: Any]]) ?? [])
+                let (refs, pieces) = try self.refs((data["items"] as? [[String: Any]]) ?? [], st)
                 let sheets = try Layout.layout(pieces, st)
                 let out: [[String: Any]] = sheets.map { sh in
-                    ["across": sh.across, "length": sh.length, "copies": sh.copies,
+                    ["across": sh.across, "length": sh.length, "copies": sh.copies, "paper": sh.paper,
                      "places": sh.places.map { p -> [String: Any] in
                         let r = refs[p.ref]!
                         return ["x": p.x, "y": p.y, "w": p.w, "h": p.h, "rot": p.rot, "file": r.file.id,
@@ -228,7 +267,7 @@ final class Api {
         let st0 = stamp()
 
         let (refs, pieces, sheets): ([String: Ref], [Piece], [Sheet]) = try pdfQueue.sync {
-            let (r, p) = try self.refs((data["items"] as? [[String: Any]]) ?? [])
+            let (r, p) = try self.refs((data["items"] as? [[String: Any]]) ?? [], st)
             let sh = try Layout.layout(p, st)
             return (r, p, sh)
         }
@@ -247,9 +286,9 @@ final class Api {
         for (i, sh) in sheets.enumerated() {
             let pdf = outDir.appendingPathComponent(String(format: "%@_%@_foglio%02d.pdf", safe, st0, i + 1))
             try pdfQueue.sync { try Composer.build([sh], refs: refs, st: st, to: pdf, label: label) }
-            let args = PrintSys.lpArgs(st, pdf: pdf, across: sh.across, length: sh.length, copies: sh.copies)
+            let args = PrintSys.lpArgs(st, pdf: pdf, across: sh.across, length: sh.length, copies: sh.copies, paper: sh.paper)
             let n = sh.places.count
-            let desc = "Foglio \(i + 1): \(Int(sh.across.rounded())) × \(Int(sh.length.rounded())) mm, \(n) tavol\(n == 1 ? "a" : "e"), \(sh.copies) cop\(sh.copies == 1 ? "ia" : "ie")"
+            let desc = "Foglio \(i + 1): " + (sh.paper.isEmpty ? "" : sh.paper + " ") + "\(Int(sh.across.rounded())) × \(Int(sh.length.rounded())) mm, \(n) tavol\(n == 1 ? "a" : "e"), \(sh.copies) cop\(sh.copies == 1 ? "ia" : "ie")"
             if dbool(st["dry_run"]) {
                 lines.append("[PROVA] " + desc + "\n   " + PrintSys.shellLine(args))
                 continue
@@ -257,14 +296,14 @@ final class Api {
             let r = PrintSys.run("/usr/bin/lp", args)
             let esito = r.code == 0 ? "ok" : "errore"
             lines.append((r.code == 0 ? "OK      " : "ERRORE  ") + desc + " — " + r.out.trimmingCharacters(in: .whitespacesAndNewlines))
-            let paper = sh.length * roll / 1e6
+            let paper = (sh.paper.isEmpty ? sh.length * roll : sh.across * sh.length) / 1e6
             let share = 1.0 / Double(max(1, n))
             let c = Double(sh.copies)
             for p in sh.places {
                 guard let rf = refs[p.ref] else { continue }
                 let fmt = rf.s == 1 ? rf.fmt : String(format: "%@ (scala %.0f%%)", rf.fmt, rf.s * 100)
                 rows.append([lf.string(from: now), commessa, "\(rf.file.name) p.\(rf.page + 1)", fmt, String(sh.copies),
-                             dstr(st["color"]), String(r3(rf.bw * rf.bh / 1e6 * c)), String(r3(sh.length / 1000 * share * c)),
+                             dstr(st["color"]), String(r3(rf.bw * rf.bh / 1e6 * c)), String(sh.paper.isEmpty ? r3(sh.length / 1000 * share * c) : 0),
                              String(r3(paper * share * c)), String(r2(paper * share * c * cmq)), esito])
             }
         }

@@ -12,7 +12,7 @@ enum Formats {
     static let list: [(String, Double, Double)] = [
         ("A0", 841, 1189), ("A1", 594, 841), ("A2", 420, 594), ("A3", 297, 420), ("A4", 210, 297),
         ("B1", 707, 1000), ("B2", 500, 707), ("B3", 353, 500),
-        ("A0+", 914, 1292), ("A1+", 610, 914), ("2A0", 1189, 1682),
+        ("A0+", 914, 1292), ("A1+", 610, 914), ("2A0", 1189, 1682), ("A3+", 329, 483),
     ]
 
     static func size(_ name: String) -> (Double, Double)? {
@@ -101,6 +101,7 @@ struct Sheet {
     var length: Double
     var copies: Int
     var places: [Place]
+    var paper: String = ""      // stampanti a fogli: A4, A3, A3+
 }
 
 /// Come la tavola sta nel suo riquadro: scala e scostamento del contenuto (mm).
@@ -140,7 +141,30 @@ enum Layout {
         return (w, h, 1, 0, 0)
     }
 
+    /// Stampanti a fogli: formato di carta (verticale) e scala per far stare la tavola nell'area stampabile.
+    static func sheetPaper(_ bw: Double, _ bh: Double, paper: String, margin m: Double) -> (name: String, w: Double, h: Double, s: Double) {
+        let names = paper == "auto" || paper.isEmpty ? ["A4", "A3"] : [paper]
+        let short = min(bw, bh), long = max(bw, bh)
+        for n in names {
+            guard let f = Formats.size(n) else { continue }
+            if short <= f.0 - 2 * m + 0.01 && long <= f.1 - 2 * m + 0.01 { return (n, f.0, f.1, 1) }
+        }
+        let n = names.last!, f = Formats.size(n) ?? (297, 420)
+        return (n, f.0, f.1, min(1, min((f.0 - 2 * m) / short, (f.1 - 2 * m) / long)))
+    }
+
     static func layout(_ pieces: [Piece], _ st: [String: Any]) throws -> [Sheet] {
+        if dstr(st["ptype"]) == "fogli" {
+            let m = dnum(st["sheet_margin"], 5), paper = dstr(st["paper"], "auto")
+            return pieces.map { p in
+                let sp = sheetPaper(p.bw, p.bh, paper: paper, margin: m)
+                let rot = p.bw > p.bh + 0.01          // tavola orizzontale: ruotata sul foglio verticale
+                let pw = rot ? p.bh : p.bw, ph = rot ? p.bw : p.bh
+                return Sheet(across: sp.w, length: sp.h, copies: p.copies,
+                             places: [Place(ref: p.ref, x: (sp.w - pw) / 2, y: (sp.h - ph) / 2, w: pw, h: ph, rot: rot)],
+                             paper: sp.name)
+            }
+        }
         let roll = dnum(st["roll_width"], 914)
         let m = dnum(st["margin"], 5)
         let label = dbool(st["label"]) ? 8.0 : 0.0

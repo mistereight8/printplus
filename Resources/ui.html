@@ -61,6 +61,8 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 .pill{padding:3px 10px;border-radius:20px;background:#fff3cd;color:#7a5b00;font-size:12px;font-weight:600}
 .pill.off{display:none}
 .hint{color:var(--mute);font-size:12px}
+body.fogli .rotolo-only{display:none}
+body:not(.fogli) .fogli-only{display:none}
 .modal{position:fixed;inset:0;top:0;left:0;right:0;bottom:0;background:rgba(20,20,18,.35);display:flex;align-items:center;justify-content:center;z-index:99}
 .modal .box{background:#fff;border-radius:12px;padding:20px 22px;min-width:340px;max-width:520px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
 .modal .msg{font-size:14px;margin-bottom:14px;white-space:pre-wrap}
@@ -146,6 +148,7 @@ body.native header{padding-top:10px}
       <button class="btn small" onclick="salvaPreset()">Salva come preset</button>
       <button class="btn small" onclick="eliminaPreset()">Elimina</button>
     </div>
+    <div class="rotolo-only">
     <label>Orientamento sul rotolo <select class="opt" id="orient">
       <option value="verticale">Automatico verticale (consigliato)</option>
       <option value="risparmio">Risparmio carta (lato lungo in larghezza)</option>
@@ -153,17 +156,18 @@ body.native header{padding-top:10px}
     <label><input type="checkbox" class="opt" id="nesting"> Affianca le tavole sul rotolo</label>
     <label><input type="checkbox" class="opt" id="oversize"> Oversize (bordo bianco, nessun taglio)</label><br>
     <label><input type="checkbox" class="opt" id="cutmarks"> Segni di taglio</label>
+    </div>
     <label><input type="checkbox" class="opt" id="label"> Etichetta commessa/data</label><br>
     <label>Colore <select class="opt" id="color"><option value="color">Colori</option><option value="monochrome">Scala di grigi</option></select></label>
     <label>Qualità <select class="opt" id="quality"><option value="">Default</option><option value="3">Bozza</option><option value="4">Normale</option><option value="5">Alta</option></select></label>
-    <label>Spazio tra tavole <input class="opt" id="gap" type="number" min="0" step="1"> mm</label>
-    <label>Foglio max <input class="opt" id="max_len" type="number" min="300" step="100"> mm</label>
+    <span class="rotolo-only"><label>Spazio tra tavole <input class="opt" id="gap" type="number" min="0" step="1"> mm</label>
+    <label>Foglio max <input class="opt" id="max_len" type="number" min="300" step="100"> mm</label></span>
   </div>
 </div>
 
 <div>
   <div class="card">
-    <h2>Anteprima sul rotolo</h2>
+    <h2 id="prevtitle">Anteprima sul rotolo</h2>
     <div class="sum">
       <div><span>Rotolo</span><b id="s-m">–</b></div>
       <div><span>Carta</span><b id="s-mq">–</b></div>
@@ -174,6 +178,12 @@ body.native header{padding-top:10px}
     <div id="sheets"><span class="hint">Carica dei PDF per vedere l'impaginazione.</span></div>
   </div>
   <div class="card">
+    <div class="row" style="margin-bottom:12px">
+      <label style="margin:0">Stampante <select class="opt" id="printer" style="min-width:220px"></select></label>
+      <select id="ptype" title="Tipo di stampante"><option value="rotolo">Plotter a rotolo</option><option value="fogli">Stampante a fogli</option></select>
+      <label style="margin:0" class="fogli-only">Carta <select id="paper"><option value="auto">Automatica (A4 o A3)</option><option value="A4">A4</option><option value="A3">A3</option><option value="A3+">A3+</option></select></label>
+      <span class="hint fogli-only">una tavola per foglio, ridotta se non ci sta</span>
+    </div>
     <div class="row">
       <button class="btn pri" onclick="stampa()">Stampa</button>
       <button class="btn" onclick="esporta()">Esporta PDF impaginato</button>
@@ -211,7 +221,7 @@ body.native header{padding-top:10px}
 <section class="tab" id="t-imp">
 <div class="grid">
 <div class="card"><h2>Stampante</h2>
-  <label>Coda di stampa <select class="opt" id="printer"></select></label><br>
+  <div class="hint" style="margin-bottom:10px">La stampante si sceglie nella pagina Stampa, accanto al pulsante «Stampa».</div>
   <label>Indirizzo IP del plotter <input class="opt" id="printer_host" type="text" placeholder="automatico"></label>
   <div class="hint" style="margin-bottom:10px">Serve solo per leggere inchiostri e stato. Lo trovi sul pannello del plotter (icona rete).</div>
   <label>Larghezza rotolo <input class="opt" id="roll_width" type="number"> mm</label>
@@ -262,6 +272,16 @@ Array.prototype.forEach.call(document.querySelectorAll('nav button'),function(b)
 // ---------- impostazioni
 function readOpts(){var s={};OPT.forEach(function(k){var e=$(k);s[k]=e.type=='checkbox'?e.checked:(e.type=='number'?parseFloat(e.value||0):e.value)});return s}
 function writeOpts(s){OPT.forEach(function(k){var e=$(k);if(!e||s[k]===undefined)return;if(e.type=='checkbox')e.checked=!!s[k];else e.value=s[k]})}
+var PTYPES={};
+function showPtype(){var c=PTYPES[$('printer').value]||{type:'rotolo',paper:'auto'};
+  $('ptype').value=c.type;$('paper').value=c.paper;document.body.classList.toggle('fogli',c.type=='fogli');
+  $('prevtitle').textContent=c.type=='fogli'?'Anteprima dei fogli':'Anteprima sul rotolo'}
+function savePtype(){var p=$('printer').value;PTYPES[p]={type:$('ptype').value,paper:$('paper').value};
+  document.body.classList.toggle('fogli',PTYPES[p].type=='fogli');
+  $('prevtitle').textContent=PTYPES[p].type=='fogli'?'Anteprima dei fogli':'Anteprima sul rotolo';
+  post('/api/printercfg',{printer:p,type:PTYPES[p].type,paper:PTYPES[p].paper}).then(function(){relayout()})}
+$('ptype').onchange=savePtype;$('paper').onchange=savePtype;
+$('printer').addEventListener('change',function(){showPtype();stato(true)});
 function onOpt(){S=readOpts();$('drypill').classList.toggle('off',!S.dry_run);post('/api/settings',S);relayout()}
 function fillPresets(){var p=(window.SETTINGS&&SETTINGS.presets)||{};$('preset').innerHTML='<option value="">—</option>'+Object.keys(p).map(function(n){return '<option>'+esc(n)+'</option>'}).join('')}
 $('preset').onchange=function(){var p=SETTINGS.presets[this.value];if(!p)return;writeOpts(p);onOpt()};
@@ -276,8 +296,10 @@ function init(){
     $('printer').innerHTML=r.printers.length?r.printers.map(function(p){return '<option>'+esc(p)+'</option>'}).join(''):'<option value="">(nessuna stampante installata)</option>';
     writeOpts(r.settings);
     if(!r.settings.printer){for(var i=0;i<r.printers.length;i++){if(/t6|designjet|hp/i.test(r.printers[i])){$('printer').value=r.printers[i];break}}}
+    PTYPES=r.ptypes||{};
     S=readOpts();$('drypill').classList.toggle('off',!S.dry_run);
     if(S.printer&&S.printer!=r.settings.printer)post('/api/settings',S);
+    showPtype();
     fillPresets();
     Array.prototype.forEach.call(document.querySelectorAll('.opt'),function(e){e.addEventListener('change',onOpt)});
     $('allscale').innerHTML='<option value="">— scala —</option>'+SCALES.filter(function(s){return s[0]!='pct:pct'}).map(function(s){return '<option value="'+s[0]+'">'+s[1]+'</option>'}).join('');
@@ -387,13 +409,16 @@ function relayout(){
   },150);
 }
 function setSum(s){
-  $('s-m').textContent=s?s.metri.toFixed(2)+' m':'–';
+  $('s-m').previousSibling.textContent=s&&s.ptype=='fogli'?'Fogli':'Rotolo';
+  $('s-m').textContent=s?(s.ptype=='fogli'?s.fogli+' fogl'+(s.fogli==1?'io':'i'):s.metri.toFixed(2)+' m'):'–';
   $('s-mq').textContent=s?s.mq_carta.toFixed(2)+' m²':'–';
   $('s-resa').textContent=s?s.resa+'%':'–';
   $('s-costo').textContent=s?(S.costo_mq?'€ '+s.costo.toFixed(2):'imposta €/m²'):'–';
 }
 function drawSheets(sheets){
-  var roll=S.roll_width, px=Math.min(300, Math.max(160, ($('sheets').clientWidth-40)/Math.min(sheets.length,2)));
+  var roll=S.roll_width;
+  if(document.body.classList.contains('fogli'))roll=Math.max.apply(null,sheets.map(function(s){return s.across}));
+  var px=Math.min(300, Math.max(160, ($('sheets').clientWidth-40)/Math.min(sheets.length,2)));
   var k=px/roll;
   $('sheets').innerHTML=sheets.map(function(sh,i){
     var W=roll*k,H=sh.length*k,g='';
@@ -408,7 +433,7 @@ function drawSheets(sheets){
          '<text x="'+(x+3)+'" y="'+(y+12)+'" font-size="10" font-weight="600" fill="#1f5fbf">'+esc(p.fmt)+'</text>';
     });
     return '<div class="sheet"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">'+g+'</svg>'+
-      '<div class="cap">Foglio '+(i+1)+' · '+num(sh.across)+' × '+num(sh.length)+' mm'+(sh.copies>1?' · ×'+sh.copies:'')+'</div></div>';
+      '<div class="cap">Foglio '+(i+1)+' · '+(sh.paper?sh.paper+' · ':'')+num(sh.across)+' × '+num(sh.length)+' mm'+(sh.copies>1?' · ×'+sh.copies:'')+'</div></div>';
   }).join('');
 }
 
@@ -418,7 +443,8 @@ function stampa(){
   if(!S.printer)return dlg('Scegli la stampante in Impostazioni.');
   var n=lastLayout?lastLayout.sheets.length:'?';
   if(S.dry_run)return invia(sel);
-  dlg('Inviare '+n+(n==1?' foglio':' fogli')+' al plotter ('+(lastLayout?lastLayout.summary.metri:'?')+' m di rotolo)?',{cancel:true,ok:'Stampa'}).then(function(ok){if(ok)invia(sel)});
+  var sm=lastLayout?lastLayout.summary:null;
+  dlg('Inviare '+n+(n==1?' foglio':' fogli')+' a «'+S.printer+'»'+(sm?(sm.ptype=='fogli'?'':' ('+sm.metri+' m di rotolo)'):'')+'?',{cancel:true,ok:'Stampa'}).then(function(ok){if(ok)invia(sel)});
 }
 function invia(sel){
   $('out').style.display='block';$('out').textContent='Preparazione dei fogli…';
