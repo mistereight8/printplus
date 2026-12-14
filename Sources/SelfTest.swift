@@ -50,7 +50,13 @@ enum SelfTest {
         let api = Api.shared
         let r = api.addFile(src)
         guard let id = r["id"] as? String else { print("ERRORE caricamento: \(r)"); return 1 }
+        var fails = 0
         print("Pagine lette:", r["pages"] ?? "")
+        if let f = api.files[id] {
+            let cols: [Bool] = api.pdfQueue.sync { (0..<f.pages.count).map { api.pageIsColor(f, $0) } }
+            print("Colore per pagina:", cols, cols == [true, true, false, true, true] ? "OK" : "ERRATO")
+            if cols != [true, true, false, true, true] { fails += 1 }
+        }
         render(src, prefix: out.appendingPathComponent("00_sorgente"))
 
         func items(_ extra: [Int: [String: Any]] = [:]) -> [[String: Any]] {
@@ -75,7 +81,6 @@ enum SelfTest {
             ("04_rotazioni_specchi", ["nesting": false, "orient": "pdf"],
              items([1: ["rot": 90], 2: ["mh": true], 3: ["mv": true], 4: ["rot": 180, "mh": true], 5: ["scale": "fit:A3"]])),
         ]
-        var fails = 0
         for (name, st, its) in cases {
             do {
                 let lay = try api.handle("/api/layout", ["settings": st, "items": its]) as! [String: Any]
