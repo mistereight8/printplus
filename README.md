@@ -65,3 +65,13 @@ lo impagina in diversi modi e salva le immagini dei fogli nell'artefatto *selfte
 - Controllo preventivo dei PDF (protezione, font non incorporati, immagini a bassa risoluzione, pagine vuote).
 - File HP-GL/2 inviati direttamente al plotter; immagini a dimensione reale secondo i DPI.
 - Progetto di stampa (.printplus) da salvare e riaprire.
+
+## Novità 5.2 — colore, rilegatura, disposizione a mano, viste
+- Luminosità, contrasto e saturazione per tavola, con confronto prima/dopo e prova 3×3 varianti su A3.
+- Qualità di stampa diversa per singola tavola.
+- Fascicolo: copertina, separatori, pagine bianche per il fronte-retro, impaginazione a libretto.
+- Sfoglia le tavole come un libro.
+- Disposizione a mano sul rotolo: trascina, ruota (R), calamita, compatta, resa e scarto.
+- Clic su un foglio: anteprima reale, piegatura 3D (in 2, 3, 4 e A4 UNI), controluce, scala umana, confronto formati.
+- Pacco per il Comune: strati e spessore delle tavole piegate in A4.
+- Plotter animato durante la stampa. E un tasto segreto.

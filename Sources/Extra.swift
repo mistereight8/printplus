@@ -270,7 +270,7 @@ enum Extra {
         // area del modello: il quadrato (gru), oppure il foglio intero
         var area = CGRect(x: 0, y: 0, width: Wp, height: Hp)
         if o.square { let s = min(Wp, Hp); area = CGRect(x: 0, y: Hp - s, width: s, height: s) }
-        if model == "rana" { let w = Wp, h = min(Hp, w * 1.5); area = CGRect(x: 0, y: Hp - h, width: w, height: h) }
+        if model == "rana" { let h = min(Hp, Wp * 1.5), w = h / 1.5; area = CGRect(x: 0, y: Hp - h, width: w, height: h) }
         func map(_ p: CGPoint) -> CGPoint { CGPoint(x: area.minX + p.x * area.width, y: area.maxY - p.y * area.height) }
         ctx.setStrokeColor(NSColor(calibratedWhite: 0, alpha: 0.35).cgColor); ctx.setLineWidth(0.5)
         if o.square || model == "rana" { ctx.stroke(area) }

@@ -100,15 +100,35 @@ body:not(.fogli) .fogli-only{display:none}
 .modal .inp{width:100%;margin-bottom:14px;padding:6px 8px}
 .modal .bt{display:flex;justify-content:flex-end;gap:8px}
 .viewer{position:fixed;top:0;left:0;right:0;bottom:0;background:var(--paper);z-index:90;display:flex;flex-direction:column}
-.viewer .vbar{display:flex;align-items:center;gap:6px;padding:34px 14px 10px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+.viewer .vbar{position:relative;z-index:5;background:var(--paper);display:flex;align-items:center;gap:6px;padding:34px 14px 10px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
 .viewer .vbar .seg button{padding:5px 10px}
 .viewer .vwrap{flex:1;overflow:hidden;position:relative;background:var(--roll);cursor:grab}
 .viewer .vwrap.tool{cursor:crosshair}
 .viewer .vstage{position:absolute;left:0;top:0;transform-origin:0 0;box-shadow:0 4px 24px rgba(0,0,0,.18);background:#fff}
 .viewer .vstage img,.viewer .vstage svg{position:absolute;left:0;top:0;width:100%;height:100%}
-.viewer .vinfo{padding:8px 14px;border-top:1px solid var(--rule);font-size:12px;color:var(--muted);display:flex;gap:16px;align-items:center;min-height:20px}
+.viewer .vinfo{position:relative;z-index:5;background:var(--paper);padding:8px 14px;border-top:1px solid var(--rule);font-size:12px;color:var(--muted);display:flex;gap:16px;align-items:center;min-height:20px}
 .viewer .loupe{position:absolute;width:200px;height:200px;border-radius:50%;border:2px solid var(--ink);pointer-events:none;display:none;
   background-repeat:no-repeat;background-color:#fff;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+.book{position:relative;transform-style:preserve-3d;transform:rotateX(8deg)}
+.book .leaf{position:absolute;top:0;transform-origin:left center;transform-style:preserve-3d;transition:transform .8s cubic-bezier(.4,.1,.2,1)}
+.book .fr,.book .bk{position:absolute;inset:0;top:0;left:0;right:0;bottom:0;-webkit-backface-visibility:hidden;backface-visibility:hidden}
+.book .bk{transform:rotateY(180deg)}
+.book .pg{width:100%;height:100%;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.book .pg img{max-width:94%;max-height:94%}
+.book .pg.blank{background:#f7f7f5}
+.book:before{content:"";position:absolute;left:0;top:0;bottom:0;width:50%;background:#f7f7f5;box-shadow:0 2px 14px rgba(0,0,0,.18)}
+.fold3d{position:relative;transform-style:preserve-3d;transition:none}
+#vs_w{perspective:2600px}
+.fpanel{position:absolute;top:0;transform-origin:left center;transform-style:preserve-3d}
+.fface{position:absolute;top:0;left:0;right:0;bottom:0;background-color:#fff;background-repeat:no-repeat;-webkit-backface-visibility:hidden;backface-visibility:hidden;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.25)}
+.fback{transform:rotateY(180deg);background-color:#f3f1ec;opacity:1;filter:grayscale(1) opacity(.18) blur(.5px)}
+#plotanim{float:right;margin:-4px 0 0 10px}
+#plotanim .phead{animation:phd 1.1s ease-in-out infinite alternate}
+#plotanim .ppaper{animation:ppr 6s linear infinite}
+@keyframes phd{from{transform:translateX(0)}to{transform:translateX(100px)}}
+@keyframes ppr{from{transform:translateY(-58px)}to{transform:translateY(0)}}
+.vcol{display:none;align-items:center;gap:14px;padding:8px 14px;border-bottom:1px solid var(--rule);flex-wrap:wrap;font-size:12px}
+.vcol input[type=range]{width:130px;vertical-align:middle}
 .chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--rule);padding:1px 6px;font-size:11.5px}
 .checks{border-left:2px solid var(--warn);padding:6px 10px;margin:0 0 10px;font-size:12px}
 .checks b{font-weight:500}
@@ -187,6 +207,8 @@ body:not(.fogli) .fogli-only{display:none}
       <button class="btn small" onclick="selAll(true)">Tutte</button>
       <button class="btn small" onclick="selAll(false)">Nessuna</button>
       <button class="btn small" onclick="svuota()">Svuota</button>
+      <button class="btn small" onclick="fascicolo()" title="Copertina, separatori, pagine bianche, impaginazione a libretto">Fascicolo…</button>
+      <button class="btn small" onclick="libretto3D()" title="Sfoglia le tavole selezionate come un libro">Sfoglia</button>
     </div>
     <div id="items"></div>
   </div>
@@ -239,6 +261,9 @@ body:not(.fogli) .fogli-only{display:none}
       <div><span>Resa</span><b id="s-resa">–</b></div>
       <div><span>Costo</span><b id="s-costo">–</b></div>
     </div>
+    <div class="row" style="margin:-4px 0 8px"><span class="hint">Clic su un foglio: anteprima reale, piegatura 3D, controluce, scala umana</span><div class="spacer"></div>
+      <span id="manpill" class="pill" style="display:none">disposto a mano</span>
+      <button class="btn small" onclick="disponi()">Disponi a mano</button><button class="btn small" onclick="paccoComune()">Pacco per il Comune</button></div>
     <div id="layerr" class="err"></div>
     <div id="sheets"><span class="hint">Carica dei PDF per vedere l'impaginazione.</span></div>
   </div>
@@ -488,11 +513,12 @@ window.__images=function(info){
     call('/api/images',d).then(function(r){document.body.removeChild(bg);window.__added(r)});
   };
 };
-var CHECKS={};
+var CHECKS={},LASTVAR=null;
 window.__added=function(r){
   if(r.error){dlg(r.error);return}
   r.pages.forEach(function(p,i){items.push(newItem(r,p,i))});
   if(r.checks&&r.checks.length){CHECKS[r.id]={name:r.name,list:r.checks}}
+  if(r.variants)LASTVAR=r.variants;
   renderChecks();renderItems();relayout();
 };
 function newItem(r,p,i){return {uid:++seq,file:r.id,name:r.name,page:i+1,w:p[0],h:p[1],fmt:p[2],copies:1,scale:'100',rot:0,mh:false,mv:false,sel:true,printer:'',details:[]}}
@@ -560,7 +586,7 @@ function renderItems(){
     return '<div class="item"><input type="checkbox" '+(it.sel?'checked':'')+' onchange="items['+k+'].sel=this.checked;renderItems();relayout()">'+
       '<img src="/thumb/'+it.file+'/'+it.page+'.png" title="Apri nel visore (zoom, misure, porzioni, dettagli)" ondblclick="visore('+k+')" style="cursor:zoom-in;'+(it.crop?'outline:1px dashed var(--ink);':'')+'transform:rotate('+it.rot+'deg) scale('+(it.mh?-1:1)+','+(it.mv?-1:1)+')" onerror="this.outerHTML=\'<div class=ph></div>\'">'+
       '<div><div class="nm">'+esc(it.name)+' <span class="meta">p.'+it.page+'</span></div>'+
-      '<div class="meta"><span class="tag'+(it.fmt=='fuori formato'?' ff':'')+'">'+esc(it.fmt)+'</span>'+(it.rot%180?num(it.h)+' × '+num(it.w):num(it.w)+' × '+num(it.h))+' mm'+(it.rot?' <span class="tag rot">'+it.rot+'°</span>':'')+(it.mh?' <span class="tag rot">specchio ⇋</span>':'')+(it.mv?' <span class="tag rot">specchio ⇅</span>':'')+(it.crop&&it.fmt!='porzione'?' <span class="tag rot">porzione</span>':'')+((it.details||[]).length?' <span class="tag rot">'+it.details.length+' dettagl'+(it.details.length==1?'io':'i')+'</span>':'')+'</div></div>'+
+      '<div class="meta"><span class="tag'+(it.fmt=='fuori formato'?' ff':'')+'">'+esc(it.fmt)+'</span>'+(it.rot%180?num(it.h)+' × '+num(it.w):num(it.w)+' × '+num(it.h))+' mm'+(it.rot?' <span class="tag rot">'+it.rot+'°</span>':'')+(it.mh?' <span class="tag rot">specchio ⇋</span>':'')+(it.mv?' <span class="tag rot">specchio ⇅</span>':'')+(it.crop&&it.fmt!='porzione'?' <span class="tag rot">porzione</span>':'')+(it.adj?' <span class="tag rot">colore</span>':'')+(it.quality?' <span class="tag rot">qualità '+({3:'bozza',4:'normale',5:'alta'}[it.quality]||it.quality)+'</span>':'')+((it.details||[]).length?' <span class="tag rot">'+it.details.length+' dettagl'+(it.details.length==1?'io':'i')+'</span>':'')+'</div></div>'+
       '<div class="ctl"><input type="number" min="1" value="'+it.copies+'" title="Copie" onchange="items['+k+'].copies=Math.max(1,parseInt(this.value)||1);relayout()">'+
       '<select onchange="setScale('+k+',this.value)">'+scaleOptions(it.scale)+'</select>'+
       '<select title="Rotazione" onchange="items['+k+'].rot=parseInt(this.value);renderItems();relayout()">'+[0,90,180,270].map(function(r){return '<option value="'+r+'"'+(it.rot==r?' selected':'')+'>'+(r==0?'0°':r==90?'90° ↻':r==180?'180°':'270° ↺')+'</option>'}).join('')+'</select>'+
@@ -632,15 +658,17 @@ $('alltrans').onchange=function(){var v=this.value;if(!v)return;items.forEach(fu
 function selAll(b){items.forEach(function(i){i.sel=b});renderItems();relayout()}
 function svuota(){items=[];RAWS=[];CHECKS={};renderRaws();renderChecks();renderItems();relayout();$('out').style.display='none'}
 function selected(){return items.filter(function(i){return i.sel}).map(function(i){var o={file:i.file,page:i.page,copies:i.copies,scale:i.scale,rot:i.rot,mh:i.mh,mv:i.mv};
-  if(i.printer)o.printer=i.printer;if(i.crop)o.crop=i.crop;if(i.details&&i.details.length)o.details=i.details;return o})}
+  if(i.printer)o.printer=i.printer;if(i.crop)o.crop=i.crop;if(i.details&&i.details.length)o.details=i.details;if(i.adj)o.adj=i.adj;if(i.quality)o.quality=i.quality;return o})}
 
 // ---------- impaginazione
-function relayout(){
+function relayout(keep){
+  if(!keep)MANUAL=null;$('manpill').style.display=MANUAL?'':'none';
   clearTimeout(timer);
   timer=setTimeout(function(){
     var sel=selected();$('layerr').textContent='';
     if(!sel.length){$('sheets').innerHTML='<span class="hint">Nessuna tavola selezionata.</span>';setSum(null);return}
-    post('/api/layout',{settings:S,items:sel}).then(function(r){
+    post('/api/layout',{settings:S,items:sel,manual:MANUAL}).then(function(r){
+      if(r.error&&MANUAL){MANUAL=null;$('manpill').style.display='none';return relayout()}
       if(r.error){$('layerr').textContent=r.error;$('sheets').innerHTML='';setSum(null);return}
       lastLayout=r;drawSheets(r.sheets);setSum(r.summary);
     });
@@ -682,7 +710,7 @@ function drawSheets(sheets){
     if(S.foldmarks){var fl=foldLines(sh.across,sh.length);
       fl.v.forEach(function(x){g+='<line x1="'+x*k+'" y1="0" x2="'+x*k+'" y2="'+H+'" stroke="#d85a30" stroke-width="1" stroke-dasharray="4 3"/>'});
       fl.h.forEach(function(y){g+='<line x1="0" y1="'+y*k+'" x2="'+sh.across*k+'" y2="'+y*k+'" stroke="#d85a30" stroke-width="1" stroke-dasharray="4 3"/>'})}
-    return '<div class="sheet"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">'+g+'</svg>'+
+    return '<div class="sheet" style="cursor:zoom-in" onclick="vista('+i+')" title="Anteprima reale, piegatura 3D, controluce, scala umana"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">'+g+'</svg>'+
       '<div class="cap">'+(multi?'<b>'+esc(sh.printer)+'</b> · ':'')+'Foglio '+(i+1)+' · '+(sh.paper?sh.paper+' · ':'')+num(sh.across)+' × '+num(sh.length)+' mm'+(sh.copies>1?' · ×'+sh.copies:'')+(sh.color=='monochrome'?' · grigi':'')+'</div></div>';
   }).join('');
 }
@@ -709,7 +737,7 @@ function invia(sel){
   JOB=null;progErr([]);$('out').style.display='none';
   $('prog-cancel').style.display=S.dry_run?'none':'';
   prog('Preparazione dei fogli…','',0,'');
-  post('/api/print',{settings:S,items:sel,commessa:$('commessa').value}).then(dopoInvio);
+  post('/api/print',{settings:S,items:sel,manual:MANUAL,commessa:$('commessa').value}).then(dopoInvio);
 }
 function dopoInvio(r){
     $('out').textContent=r.error?('ERRORE: '+r.error):r.log;
@@ -731,9 +759,9 @@ function seguiStampa(){
       (x.problems||[]).forEach(function(p){if(rs.length>1)p.text=j.jobs[i].printer+': '+p.text;r.problems.push(p)})});
     var errs=(r.problems||[]).filter(function(p){return p.error});
     progErr(r.problems);
-    if(!r.pending.length){clearInterval(j.timer);JOB=null;
+    if(!r.pending.length){clearInterval(j.timer);JOB=null;plotterAnim(false);
       prog('Stampa completata ✓',r.total+(r.total==1?' foglio':' fogli'),1,'ok');$('prog-cancel').style.display='none';stato(true);return}
-    var t=errs.length?'Stampa ferma':(r.printing?'In stampa…':'In coda…');
+    var t=errs.length?'Stampa ferma':(r.printing?'In stampa…':'In coda…');plotterAnim(!errs.length&&r.printing);
     prog(t,'completati '+r.done+' di '+r.total,0.4+0.6*(r.done/Math.max(1,r.total)),errs.length?'err':'');
   });
 }
@@ -744,11 +772,11 @@ $('prog-cancel').onclick=function(){if(!JOB)return;var j=JOB;
     clearInterval(j.timer);JOB=null;var c=j.ids.map(function(id){return post('/api/cancel',{id:id})});
     Promise.all(c).then(function(){prog('Stampa annullata','',1,'err');progErr([]);$('prog-cancel').style.display='none';stato(true)})})};
 $('prog-det').onclick=function(){$('out').style.display=$('out').style.display=='none'?'block':'none'};
-$('prog-close').onclick=function(){$('prog').style.display='none';$('out').style.display='none';if(JOB){clearInterval(JOB.timer);JOB=null}};
+$('prog-close').onclick=function(){plotterAnim(false);$('prog').style.display='none';$('out').style.display='none';if(JOB){clearInterval(JOB.timer);JOB=null}};
 function esporta(){
   var sel=selected();if(!sel.length)return dlg('Nessuna tavola selezionata.');
   $('out').style.display='block';$('out').textContent='Composizione del PDF…';
-  post('/api/export',{settings:S,items:sel,commessa:$('commessa').value}).then(function(r){
+  post('/api/export',{settings:S,items:sel,manual:MANUAL,commessa:$('commessa').value}).then(function(r){
     if(r.error){$('out').textContent='ERRORE: '+r.error;return}
     $('out').textContent=r.saved?('PDF impaginato salvato ('+r.n+' fogli): '+r.saved):'Salvataggio annullato.';
   });
@@ -849,12 +877,17 @@ function visore(k){
       return '<button data-t="'+t[0]+'"'+(t[0]=='sposta'?' class="on"':'')+'>'+t[1]+'</button>'}).join('')+'</div>'+
     '<button class="btn small rbtn" id="vlens" title="Lente d\'ingrandimento (tasto L)">Lente</button>'+
     '<button class="btn small rbtn on" id="vruler" title="Righello in mm sui bordi">Righello</button>'+
+    '<button class="btn small rbtn" id="vcolb" title="Luminosità, contrasto, saturazione, varianti e qualità di questa tavola">Colore e qualità</button>'+
     '<label style="margin:0 0 0 8px">Disegno in scala 1:<input id="vds" type="number" min="0" step="1" style="width:64px" placeholder="?"></label>'+
     '<div class="spacer"></div>'+
     '<button class="btn small" id="vzo">−</button><span id="vz" style="min-width:48px;text-align:center"></span><button class="btn small" id="vzi">+</button>'+
     '<button class="btn small" id="vfit">Adatta</button><button class="btn small" id="v100" title="Dimensione reale sullo schermo (circa)">1:1</button>'+
     '<button class="btn pri" id="vclose">Fatto</button></div>'+
-    '<div class="vwrap"><div class="vstage"><img><svg xmlns="http://www.w3.org/2000/svg"></svg></div><div class="loupe"></div></div>'+
+    '<div class="vcol" id="vcol">Luminosità <input type="range" id="c_b" min="-30" max="30" value="0"> Contrasto <input type="range" id="c_c" min="50" max="180" value="100">'+
+    ' Saturazione <input type="range" id="c_s" min="0" max="200" value="100"> <label style="margin:0"><input type="checkbox" id="c_cmp"> prima | dopo</label>'+
+    ' <button class="btn small" id="c_0">Azzera</button> <select id="c_v"></select> <button class="btn small" id="c_pv" title="Foglio di prova con 9 combinazioni di luminosità e contrasto">Prova 3×3 varianti</button>'+
+    ' <span style="margin-left:auto">Qualità di questa tavola <select id="c_q"><option value="">come le altre</option><option value="3">Bozza</option><option value="4">Normale</option><option value="5">Alta</option></select></span></div>'+
+    '<div class="vwrap"><div class="vstage"><img><img class="vorig" style="display:none;clip-path:inset(0 50% 0 0);-webkit-clip-path:inset(0 50% 0 0)"><svg xmlns="http://www.w3.org/2000/svg"></svg></div><div class="loupe"></div></div>'+
     '<div class="vinfo"><span id="vmsg"></span><div class="spacer"></div><span id="vpos"></span></div>';
   document.body.appendChild(v);
   function q(s){return v.querySelector(s)}
@@ -864,7 +897,24 @@ function visore(k){
   q('#vds').value=drawScale||'';
   var big='/page/'+it.file+'/'+it.page+'/5000.png';
   img.src='/page/'+it.file+'/'+it.page+'/1800.png';
-  var hi=new Image();hi.onload=function(){img.src=big;loupe.style.backgroundImage='url('+big+')'};hi.src=big;
+  var orig=q('.vorig');orig.src=img.src;
+  var hi=new Image();hi.onload=function(){img.src=big;orig.src=big;loupe.style.backgroundImage='url('+big+')'};hi.src=big;
+  function colUI(){var a=it.adj||[0,1,1];q('#c_b').value=Math.round(a[0]*100);q('#c_c').value=Math.round(a[1]*100);q('#c_s').value=Math.round((a.length>2?a[2]:1)*100);
+    img.style.filter=cssFilter(it.adj);q('#c_q').value=it.quality||'';
+    q('#c_v').innerHTML='<option value="">'+(LASTVAR?'— dalla prova varianti —':'(nessuna prova varianti)')+'</option>'+(LASTVAR||[]).map(function(a,i){return '<option value="'+i+'">'+(i+1)+'. luminosità '+Math.round(a[0]*100)+' · contrasto '+Math.round((a[1]-1)*100)+'</option>'}).join('')}
+  function colSet(){var a=[+q('#c_b').value/100,+q('#c_c').value/100,+q('#c_s').value/100];
+    it.adj=(a[0]==0&&a[1]==1&&a[2]==1)?null:a;img.style.filter=cssFilter(it.adj)}
+  ['#c_b','#c_c','#c_s'].forEach(function(id){q(id).oninput=colSet});
+  q('#c_0').onclick=function(){it.adj=null;colUI()};
+  q('#c_v').onchange=function(){if(this.value==='')return;it.adj=LASTVAR[+this.value].slice();colUI()};
+  q('#c_q').onchange=function(){it.quality=this.value||null};
+  q('#c_cmp').onchange=function(){orig.style.display=this.checked?'block':'none'};
+  q('#vcolb').onclick=function(){var on=!this.classList.contains('on');this.classList.toggle('on',on);q('#vcol').style.display=on?'flex':'none';setTimeout(fit,0)};
+  q('#c_pv').onclick=function(){msg('Composizione della prova varianti…');
+    post('/api/variants',{file:it.file,page:it.page,crop:it.crop,format:'A3'}).then(function(r){if(r.error){msg(r.error);return}
+      window.__added(r);items.forEach(function(x){x.sel=x.file==r.id});colUI();
+      msg('Prova varianti aggiunta all\'elenco (A3, unica selezionata): stampala, poi scegli qui il numero migliore.')})};
+  colUI();
   loupe.style.backgroundImage='url('+img.src+')';
   var HELP={sposta:'Trascina per spostarti, rotellina per lo zoom. Doppio clic su un punto per ingrandire lì.',
     misura:'Clicca due punti per misurare. Con la scala del disegno indicata mostra anche la misura reale.',
@@ -969,6 +1019,278 @@ function visore(k){
     var n=(it.details||[]).length;b.style.display=n?'':'none';b.textContent='Togli dettagli ('+n+')'}
   listDet();setTool('sposta');setTimeout(fit,0);
 }
+// =====================================================================
+// TAPPA 2 — colore, varianti, qualità per tavola, fascicolo e libretto
+// =====================================================================
+var VARIANTS={};   // file della prova varianti -> elenco [b,c,s]
+function cssFilter(a){if(!a)return '';return 'brightness('+(1+a[0]*1.4)+') contrast('+a[1]+') saturate('+(a.length>2?a[2]:1)+')'}
+function fascicolo(){
+  var sel=items.filter(function(i){return i.sel});if(!sel.length)return dlg('Seleziona le tavole da rilegare.');
+  var bg=document.createElement('div');bg.className='modal';
+  bg.innerHTML='<div class="box"><div class="msg"><b>Fascicolo o libretto</b> — '+sel.length+' tavole selezionate</div><div class="frm">'+
+    '<span>Formato pagina</span><select id="b_fmt"><option>A4</option><option>A3</option></select>'+
+    '<span>Copertina</span><label style="margin:0"><input type="checkbox" id="b_cov" checked> con logo, titolo e data</label>'+
+    '<span>Titolo</span><input type="text" id="b_tit" placeholder="es. Progetto definitivo">'+
+    '<span>Separatori</span><label style="margin:0"><input type="checkbox" id="b_div"> una pagina con il nome prima di ogni file</label>'+
+    '<span>Fronte-retro</span><label style="margin:0"><input type="checkbox" id="b_odd" checked> ogni file inizia su pagina dispari (pagine bianche dove serve)</label>'+
+    '<span>Libretto</span><label style="margin:0"><input type="checkbox" id="b_bk"> imposta a libretto da piegare a metà e pinzare</label>'+
+    '<span>Margine</span><span><input type="number" id="b_mar" value="8" min="0" style="width:60px"> mm</span></div>'+
+    '<div class="hint" id="b_h" style="margin:-6px 0 14px"></div>'+
+    '<div class="bt"><button class="btn c">Annulla</button><button class="btn pri k">Crea</button></div></div>';
+  document.body.appendChild(bg);function g(i){return bg.querySelector('#'+i)}
+  g('b_tit').value=$('commessa').value;
+  function hint(){var f=g('b_fmt').value;g('b_h').textContent=g('b_bk').checked?('Libretto: fogli '+(f=='A4'?'A3':'A2')+' orizzontali, da stampare fronte-retro sul lato corto, piegare a metà e pinzare.'):'Le tavole vengono adattate al formato e ruotate se serve.'}
+  g('b_bk').onchange=hint;g('b_fmt').onchange=hint;hint();
+  bg.querySelector('.c').onclick=function(){document.body.removeChild(bg)};
+  bg.querySelector('.k').onclick=function(){
+    var o={format:g('b_fmt').value,cover:g('b_cov').checked,title:g('b_tit').value,project:$('commessa').value,dividers:g('b_div').checked,
+      odd:g('b_odd').checked,booklet:g('b_bk').checked,margin:parseFloat(g('b_mar').value)||0,logo:(SETTINGS&&SETTINGS.logo)||''};
+    bg.querySelector('.box').innerHTML='<div class="msg">Composizione del fascicolo…</div>';
+    post('/api/binding',{items:sel.map(function(i){return {file:i.file,page:i.page,crop:i.crop}}),options:o}).then(function(r){
+      document.body.removeChild(bg);if(r.error)return dlg(r.error);
+      items.forEach(function(i){i.sel=false});window.__added(r);
+      if(o.booklet){var fm=o.format=='A4'?'A3':'A2';
+        dlg('Libretto pronto: '+r.n+' facciate su fogli '+fm+'. Stampa fronte-retro sul lato corto (Fronte-retro: lato corto), poi piega a metà e pinza.')}})};
+}
+function libretto3D(){
+  var sel=items.filter(function(i){return i.sel});if(!sel.length)return dlg('Seleziona le tavole da sfogliare.');
+  var v=document.createElement('div');v.className='viewer';
+  v.innerHTML='<div class="vbar"><b>Sfoglia — '+sel.length+' tavole</b><div class="spacer"></div><button class="btn small" id="fb_p">‹ Indietro</button><span id="fb_n" style="min-width:90px;text-align:center"></span><button class="btn small" id="fb_n2">Avanti ›</button><button class="btn pri" id="fb_x">Fatto</button></div>'+
+    '<div class="vwrap" style="cursor:default;display:flex;align-items:center;justify-content:center;perspective:2200px"><div class="book" id="fb_b"></div></div>'+
+    '<div class="vinfo">Clic sulla pagina destra per voltare, sinistra per tornare indietro. Frecce della tastiera.</div>';
+  document.body.appendChild(v);
+  var wrap=v.querySelector('.vwrap'),book=v.querySelector('#fb_b'),cur=0,r=wrap.getBoundingClientRect();
+  var PH=Math.min(r.height-60,(r.width-80)/2/0.72),PW=PH*0.72;
+  book.style.width=2*PW+'px';book.style.height=PH+'px';
+  function src(i){var it=sel[i];return '/page/'+it.file+'/'+it.page+'/1400.png'}
+  function face(i){return i<0||i>=sel.length?'<div class="pg blank"></div>':'<div class="pg"><img src="'+src(i)+'" style="filter:'+cssFilter(sel[i].adj)+'"></div>'}
+  // pagine affiancate: a sinistra il retro del foglio voltato, a destra la pagina successiva
+  // ogni foglio del libro: davanti la tavola 2j, dietro la 2j+1
+  var NL=Math.ceil(sel.length/2),leaves=[];
+  for(var i=0;i<NL;i++){var lf=document.createElement('div');lf.className='leaf';lf.style.width=PW+'px';lf.style.height=PH+'px';lf.style.left=PW+'px';
+    lf.innerHTML='<div class="fr">'+face(2*i)+'</div><div class="bk">'+face(2*i+1)+'</div>';book.appendChild(lf);leaves.push(lf)}
+  function show(){leaves.forEach(function(l,i){var t=i<cur;l.style.transform='rotateY('+(t?-180:0)+'deg)';l.style.zIndex=t?i+1:NL-i});
+    var a=2*cur,b=2*cur+1;v.querySelector('#fb_n').textContent=(cur==0?'1':(a)+(a+1<=sel.length?'–'+(a+1):''))+' di '+sel.length}
+  function go(d){cur=Math.max(0,Math.min(NL,cur+d));show()}
+  book.onclick=function(e){var b=book.getBoundingClientRect();go(e.clientX>b.left+b.width/2?1:-1)};
+  v.querySelector('#fb_p').onclick=function(){go(-1)};v.querySelector('#fb_n2').onclick=function(){go(1)};
+  function key(e){if(e.key=='ArrowRight')go(1);if(e.key=='ArrowLeft')go(-1);if(e.key=='Escape')close()}
+  function close(){document.removeEventListener('keydown',key);document.body.removeChild(v)}
+  v.querySelector('#fb_x').onclick=close;document.addEventListener('keydown',key);show();
+}
+
+// =====================================================================
+// TAPPA 3 — disposizione a mano sul rotolo
+// =====================================================================
+var MANUAL=null;
+function disponi(){
+  if(!lastLayout||!lastLayout.sheets.length)return dlg('Non ci sono fogli da disporre.');
+  var idxs=[];lastLayout.sheets.forEach(function(s,i){if(s.ptype!='fogli'&&!s.places.some(function(p){return p.clip}))idxs.push(i)});
+  if(!idxs.length)return dlg('La disposizione a mano è per i fogli sul rotolo (non per le piastrelle o le stampanti a fogli).');
+  var SH=JSON.parse(JSON.stringify(lastLayout.sheets)),cur=idxs[0],sel=-1,drag=null;
+  var v=document.createElement('div');v.className='viewer';
+  v.innerHTML='<div class="vbar"><b>Disposizione a mano</b><div class="seg" id="dm_t" style="margin-left:10px">'+idxs.map(function(i){return '<button data-i="'+i+'">Foglio '+(i+1)+'</button>'}).join('')+'</div>'+
+    '<label style="margin:0 0 0 10px"><input type="checkbox" id="dm_snap" checked> calamita</label><div class="spacer"></div>'+
+    '<button class="btn small" id="dm_rot">Ruota 90° (R)</button><button class="btn small" id="dm_pack">Compatta</button><button class="btn small" id="dm_auto">Torna all\'automatico</button><button class="btn" id="dm_c">Annulla</button><button class="btn pri" id="dm_ok">Applica</button></div>'+
+    '<div class="vwrap" style="cursor:default;overflow:auto"><svg id="dm_s" xmlns="http://www.w3.org/2000/svg" style="display:block;margin:20px auto"></svg></div>'+
+    '<div class="vinfo"><span id="dm_i"></span><div class="spacer"></div><span>Trascina le tavole · R ruota la tavola scelta · la lunghezza del foglio si adatta</span></div>';
+  document.body.appendChild(v);function q(s){return v.querySelector(s)}
+  var svg=q('#dm_s');
+  function roll(sh){return sheetRoll(sh)}
+  function mrg(sh){var c=PCFG[sh.printer]||cur();return c.margin==null?5:c.margin}
+  function fit(sh){var m=mrg(sh),L=0;sh.places.forEach(function(p){L=Math.max(L,p.y+p.h)});sh.length=Math.max(50,L+m)}
+  function over(sh,a){return sh.places.some(function(b){return b!==a&&a.x<b.x+b.w-0.5&&b.x<a.x+a.w-0.5&&a.y<b.y+b.h-0.5&&b.y<a.y+a.h-0.5})}
+  function draw(){var sh=SH[cur],R=roll(sh),m=mrg(sh),wr=q('.vwrap').getBoundingClientRect();
+    var k=Math.min((wr.width-80)/R,(wr.height-60)/Math.max(sh.length,R*0.6));fit(sh);
+    svg.setAttribute('width',R*k);svg.setAttribute('height',sh.length*k+40);svg.setAttribute('viewBox','0 0 '+R+' '+(sh.length+40/k));
+    var g='<rect x="0" y="0" width="'+R+'" height="'+(sh.length+40/k)+'" fill="#e4e4e4"/><rect x="0" y="0" width="'+R+'" height="'+sh.length+'" fill="#fff"/>'+
+      '<rect x="'+m+'" y="'+m+'" width="'+(R-2*m)+'" height="'+(sh.length-2*m)+'" fill="none" stroke="#bbb" stroke-dasharray="'+(4/k)+' '+(4/k)+'" stroke-width="'+1/k+'"/>';
+    var used=0;
+    sh.places.forEach(function(p,pi){used+=p.w*p.h;var bad=over(sh,p)||p.x<m-0.5||p.x+p.w>R-m+0.5;
+      var href='/thumb/'+p.file+'/'+p.page+'.png',A=((p.urot||0)-(p.rot?90:0)+360)%360,iw=A%180?p.h:p.w,ih=A%180?p.w:p.h;
+      g+='<g data-i="'+pi+'" style="cursor:move"><rect x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'" fill="#f4f4f4"/>'+
+        '<g transform="translate('+(p.x+p.w/2)+','+(p.y+p.h/2)+') rotate('+A+') scale('+(p.mh?-1:1)+','+(p.mv?-1:1)+')"><image href="'+href+'" xlink:href="'+href+'" x="'+(-iw/2)+'" y="'+(-ih/2)+'" width="'+iw+'" height="'+ih+'" preserveAspectRatio="xMidYMid meet"/></g>'+
+        '<rect x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'" fill="'+(bad?'rgba(216,90,48,.25)':'transparent')+'" stroke="'+(pi==sel?'#d85a30':(bad?'#d85a30':'#1d1d1b'))+'" stroke-width="'+(pi==sel?3:1)/k+'"/>'+
+        '<text x="'+(p.x+4/k)+'" y="'+(p.y+14/k)+'" font-size="'+11/k+'" fill="#1d1d1b" font-weight="bold">'+esc(p.fmt)+' · '+esc(p.name)+' p.'+p.page+'</text></g>'});
+    svg.innerHTML=g;
+    var area=R*sh.length,bad=sh.places.some(function(p){return over(sh,p)||p.x<m-0.5||p.x+p.w>R-m+0.5});
+    q('#dm_i').innerHTML='Foglio '+(cur+1)+': <b>'+(sh.length/1000).toFixed(2)+' m</b> di rotolo · resa <b>'+Math.round(100*used/area)+'%</b> · scarto '+((area-used)/1e6).toFixed(2)+' m²'+(bad?' · <span class="err">tavole sovrapposte o fuori dal rotolo</span>':'');
+    Array.prototype.forEach.call(q('#dm_t').children,function(b){b.classList.toggle('on',+b.getAttribute('data-i')==cur)});
+    svg._k=k}
+  function pt(e){var r=svg.getBoundingClientRect(),k=svg._k;return {x:(e.clientX-r.left)/k,y:(e.clientY-r.top)/k}}
+  function snap(sh,p){if(!q('#dm_snap').checked){p.x=Math.round(p.x);p.y=Math.round(p.y);return}
+    var m=mrg(sh),R=roll(sh),T=8,g=+(S.gap||6),xs=[m,R-m-p.w],ys=[m];
+    sh.places.forEach(function(b){if(b===p)return;xs.push(b.x,b.x+b.w+g,b.x-p.w-g,b.x+b.w-p.w);ys.push(b.y,b.y+b.h+g,b.y-p.h-g,b.y+b.h-p.h)});
+    var bx=null,by=null;xs.forEach(function(x){if(Math.abs(x-p.x)<T&&(bx==null||Math.abs(x-p.x)<Math.abs(bx-p.x)))bx=x});
+    ys.forEach(function(y){if(Math.abs(y-p.y)<T&&(by==null||Math.abs(y-p.y)<Math.abs(by-p.y)))by=y});
+    p.x=bx!=null?bx:Math.round(p.x);p.y=by!=null?by:Math.round(p.y);p.y=Math.max(m,p.y)}
+  svg.addEventListener('mousedown',function(e){var t=e.target.closest('g[data-i]');if(!t){sel=-1;draw();return}
+    sel=+t.getAttribute('data-i');var p=SH[cur].places[sel],a=pt(e);drag={dx:a.x-p.x,dy:a.y-p.y};draw();e.preventDefault()});
+  function mv(e){if(!drag)return;var p=SH[cur].places[sel],a=pt(e);p.x=a.x-drag.dx;p.y=a.y-drag.dy;snap(SH[cur],p);draw()}
+  function upm(){drag=null}
+  window.addEventListener('mousemove',mv);window.addEventListener('mouseup',upm);
+  function rot(){if(sel<0)return;var p=SH[cur].places[sel],w=p.w;p.w=p.h;p.h=w;p.rot=!p.rot;var R=roll(SH[cur]),m=mrg(SH[cur]);
+    if(p.x+p.w>R-m)p.x=Math.max(m,R-m-p.w);draw()}
+  function pack(){var sh=SH[cur],m=mrg(sh),R=roll(sh),g=+(S.gap||6);
+    // ogni tavola sale finché non tocca un'altra o il bordo (gravità verso l'inizio del rotolo)
+    sh.places.slice().sort(function(a,b){return a.y-b.y}).forEach(function(p){var y=m;
+      sh.places.forEach(function(b){if(b!==p&&b.y<p.y&&p.x<b.x+b.w&&b.x<p.x+p.w)y=Math.max(y,b.y+b.h+g)});p.y=y});draw()}
+  q('#dm_rot').onclick=rot;q('#dm_pack').onclick=pack;
+  function key(e){if(e.key=='r'||e.key=='R')rot();if(e.key=='Escape')close(false)}
+  document.addEventListener('keydown',key);
+  Array.prototype.forEach.call(q('#dm_t').children,function(b){b.onclick=function(){cur=+b.getAttribute('data-i');sel=-1;draw()}});
+  function close(apply){window.removeEventListener('mousemove',mv);window.removeEventListener('mouseup',upm);document.removeEventListener('keydown',key);document.body.removeChild(v);
+    if(apply==='auto'){MANUAL=null;relayout();return}
+    if(!apply)return;
+    MANUAL=SH.map(function(sh){var m=mrg(sh),R=roll(sh),A=0;sh.places.forEach(function(p){A=Math.max(A,p.x+p.w)});
+      return {printer:sh.printer,across:sh.ptype=='fogli'?sh.across:Math.min(R,Math.max(sh.across,A+m)),length:sh.length,copies:sh.copies,paper:sh.paper||'',
+        places:sh.places.map(function(p){return {ref:p.ref,x:p.x,y:p.y,rot:!!p.rot}})}});
+    relayout(true)}
+  q('#dm_c').onclick=function(){close(false)};q('#dm_ok').onclick=function(){
+    if(SH.some(function(sh){return sh.places.some(function(p){return over(sh,p)})}))return dlg('Ci sono tavole sovrapposte: sistemale prima di applicare.');close(true)};
+  q('#dm_auto').onclick=function(){close('auto')};
+  setTimeout(draw,0);
+}
+
+// =====================================================================
+// TAPPA 4 — anteprima reale, piegatura 3D, retroilluminato, scala umana, formati, pacco
+// =====================================================================
+function vista(i){
+  var sh=lastLayout.sheets[i];if(!sh)return;
+  var v=document.createElement('div');v.className='viewer';
+  var tabs=[['reale','Anteprima reale'],['piega','Piegatura 3D'],['retro','Controluce'],['umana','Scala umana'],['formati','Confronta formati']];
+  v.innerHTML='<div class="vbar"><b>Foglio '+(i+1)+' · '+num(sh.across)+' × '+num(sh.length)+' mm</b><div class="seg" id="vs_t" style="margin-left:10px">'+
+    tabs.map(function(t){return '<button data-t="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div><div class="spacer"></div><span id="vs_o"></span><button class="btn pri" id="vs_x">Fatto</button></div>'+
+    '<div class="vwrap" id="vs_w" style="cursor:default;display:flex;align-items:center;justify-content:center"><span class="hint">Composizione del foglio come verrà stampato…</span></div><div class="vinfo" id="vs_i"></div>';
+  document.body.appendChild(v);function q(s){return v.querySelector(s)}
+  var W=sh.across,H=sh.length,IMG=null,mode='reale',anim=null;
+  function close(){if(anim)cancelAnimationFrame(anim);document.removeEventListener('keydown',key);document.body.removeChild(v)}
+  function key(e){if(e.key=='Escape')close()}document.addEventListener('keydown',key);q('#vs_x').onclick=close;
+  Array.prototype.forEach.call(q('#vs_t').children,function(b){b.onclick=function(){go(b.getAttribute('data-t'))}});
+  post('/api/render',{settings:S,items:selected(),manual:MANUAL,sheet:i,px:2200,commessa:$('commessa').value}).then(function(r){
+    if(r.error){q('#vs_w').innerHTML='<span class="err">'+esc(r.error)+'</span>';return}IMG=r.img;go('reale')});
+  function box(){var r=q('#vs_w').getBoundingClientRect();return {w:r.width-60,h:r.height-60}}
+  function go(t){if(!IMG)return;mode=t;if(anim)cancelAnimationFrame(anim);anim=null;q('#vs_o').innerHTML='';
+    Array.prototype.forEach.call(q('#vs_t').children,function(b){b.classList.toggle('on',b.getAttribute('data-t')==t)});
+    ({reale:reale,piega:piega,retro:retro,umana:umana,formati:formati})[t]()}
+  function fitK(w,h){var b=box();return Math.min(b.w/w,b.h/h)}
+  function reale(){var k=fitK(W,H);q('#vs_w').innerHTML='<img src="'+IMG+'" style="width:'+W*k+'px;height:'+H*k+'px;box-shadow:0 6px 30px rgba(0,0,0,.2);background:#fff">';
+    q('#vs_i').textContent='È il foglio composto esattamente come va alla stampante: scala, rotazioni, timbro, segni di taglio e di piega.'}
+  function retro(){var k=fitK(W,H);
+    q('#vs_w').innerHTML='<div style="position:relative;width:'+W*k+'px;height:'+H*k+'px;background:radial-gradient(circle at 50% 40%,#fffdf6,#e9e4d8);box-shadow:0 0 60px rgba(255,240,200,.9)">'+
+      '<img src="'+IMG+'" style="position:absolute;left:0;top:0;width:100%;height:100%;transform:scaleX(-1);opacity:.34;filter:blur(.6px) grayscale(.3);mix-blend-mode:multiply"></div>';
+    q('#vs_i').textContent='Il retro del foglio contro luce: utile per vedere se il disegno traspare, per i lucidi o per allineare il fronte-retro.'}
+  function formati(){var k=fitK(W,H),F=[['A0',841,1189],['A1',594,841],['A2',420,594],['A3',297,420],['A4',210,297]];
+    var g='<image href="'+IMG+'" x="0" y="0" width="'+W+'" height="'+H+'" opacity=".55"/>',cols=['#d85a30','#1d6fd8','#2a9d5c','#9b59b6','#1d1d1b'];
+    F.forEach(function(f,j){var w=W>=H?f[2]:f[1],h=W>=H?f[1]:f[2];if(w>W*1.6&&h>H*1.6)return;
+      g+='<rect x="0" y="'+(H-h)+'" width="'+w+'" height="'+h+'" fill="none" stroke="'+cols[j]+'" stroke-width="'+2/k+'"/><text x="'+(w-6/k)+'" y="'+(H-h+16/k)+'" text-anchor="end" font-size="'+14/k+'" font-weight="bold" fill="'+cols[j]+'">'+f[0]+'</text>'});
+    var VW=Math.max(W,1189),VH=Math.max(H,841),k2=fitK(VW,VH);
+    q('#vs_w').innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="'+VW*k2+'" height="'+VH*k2+'" viewBox="0 '+(H-VH)+' '+VW+' '+VH+'" style="background:var(--roll)"><rect x="0" y="0" width="'+W+'" height="'+H+'" fill="#fff"/>'+g+'</svg>';
+    q('#vs_i').textContent='I formati UNI appoggiati all\'angolo in basso a sinistra del foglio.'}
+  function umana(){var VW=Math.max(2600,W+1600),VH=2300,k=fitK(VW,VH),fy=2200,top=fy-1500-H/2;
+    var person='<g fill="#1d1d1b" opacity=".85"><circle cx="400" cy="'+(fy-1640)+'" r="110"/><path d="M290 '+(fy-1500)+' h220 q60 0 70 60 l50 620 h-90 l-40 -520 l-10 980 h-110 l-10 -620 h-20 l-10 620 h-110 l-10 -980 l-40 520 h-90 l50 -620 q10 -60 70 -60z"/></g>';
+    var g='<line x1="0" y1="'+fy+'" x2="'+VW+'" y2="'+fy+'" stroke="#1d1d1b" stroke-width="6"/>'+person+
+      '<text x="400" y="'+(fy+70)+'" text-anchor="middle" font-size="56" fill="#1d1d1b">175 cm</text>'+
+      '<rect x="900" y="'+top+'" width="'+W+'" height="'+H+'" fill="#fff" stroke="#999" stroke-width="3"/><image href="'+IMG+'" x="900" y="'+top+'" width="'+W+'" height="'+H+'"/>'+
+      '<text x="'+(900+W/2)+'" y="'+(top-30)+'" text-anchor="middle" font-size="56" fill="#1d1d1b">'+num(W)+' × '+num(H)+' mm</text>'+
+      '<rect x="'+(900+W+200)+'" y="'+(fy-1500-148)+'" width="210" height="297" fill="#fff" stroke="#999" stroke-width="3"/><text x="'+(900+W+305)+'" y="'+(fy-1500+200)+'" text-anchor="middle" font-size="48" fill="#1d1d1b">A4</text>';
+    q('#vs_w').innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="'+VW*k+'" height="'+VH*k+'" viewBox="0 0 '+VW+' '+VH+'" style="background:var(--side)">'+g+'</svg>';
+    q('#vs_i').textContent='Il foglio appeso a parete con il centro a 150 cm, accanto a una persona alta 175 cm e a un A4.'}
+  // ---------- piegatura 3D
+  function piega(){
+    var modes=[['2','In 2'],['3f','In 3 a fisarmonica'],['3p','In 3 a portafoglio'],['4f','In 4 a fisarmonica']];
+    if(W>230||H>310)modes.unshift(['a4','A4 per pratiche (UNI)']);
+    q('#vs_o').innerHTML='<select id="pg_m">'+modes.map(function(m){return '<option value="'+m[0]+'">'+m[1]+'</option>'}).join('')+'</select> '+
+      '<input type="range" id="pg_t" min="0" max="100" value="0" style="width:160px;vertical-align:middle"> <button class="btn small" id="pg_play">▶ Piega</button> ';
+    q('#pg_m').onchange=build;q('#pg_t').oninput=function(){set(+this.value/100)};
+    q('#pg_play').onclick=function(){var t0=null,from=+q('#pg_t').value/100,to=from>0.5?0:1;if(anim)cancelAnimationFrame(anim);
+      (function step(ts){if(!t0)t0=ts;var u=Math.min(1,(ts-t0)/2600),e=u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2,t=from+(to-from)*e;q('#pg_t').value=t*100;set(t);if(u<1)anim=requestAnimationFrame(step)})(performance.now())};
+    build()}
+  var P3=null;
+  function panelHTML(x,y,w,h,k,back){return '<div class="fface" style="background-image:url('+IMG+');background-size:'+W*k+'px '+H*k+'px;background-position:'+(-x*k)+'px '+(-y*k)+'px"></div>'+
+    '<div class="fface fback" style="background-image:url('+IMG+');background-size:'+W*k+'px '+H*k+'px;background-position:'+(-(W-x-w)*k)+'px '+(-y*k)+'px"></div>'}
+  function build(){var m=q('#pg_m').value,k=fitK(W,H)*0.92,root;
+    q('#vs_w').innerHTML='<div class="fold3d" id="pg_s"></div>';var st=q('#pg_s');
+    if(m=='a4'){buildA4(st,k);return}
+    var n=+m.charAt(0),wall=m=='3p',pw=W/n,els=[];
+    // pannelli annidati: ognuno ruota attorno al bordo sinistro dentro il precedente
+    var parent=st;st.style.width=W*k+'px';st.style.height=H*k+'px';
+    for(var j=0;j<n;j++){var d=document.createElement('div');d.className='fpanel';d.style.width=pw*k+'px';d.style.height=H*k+'px';
+      d.style.left=(j==0?0:pw*k)+'px';d.innerHTML=panelHTML(j*pw,0,pw,H,k);parent.appendChild(d);els.push(d);parent=d}
+    P3={els:els,mode:m,k:k,pw:pw};set(+q('#pg_t').value/100);
+    q('#vs_i').textContent=m=='2'?'Piegato a metà.':(wall?'A portafoglio: il terzo pannello entra per primo, poi si chiude il primo.':'A fisarmonica: le pieghe si alternano a valle e a monte.')}
+  function set(t){if(!P3)return;var m=P3.mode;
+    if(m=='a4'){setA4(t);return}
+    P3.els.forEach(function(d,j){if(!j){d.style.transform='';return}var a;
+      if(m=='3p'){a=j==1?-180*Math.max(0,Math.min(1,t*2-1)):-180*Math.min(1,t*2);}  // portafoglio
+      else a=(j%2?-1:1)*179*t;
+      if(m=='2')a=-179*t;
+      d.style.transform='rotateY('+a+'deg) translateZ('+(0.3*j)+'px)'});
+    var s=q('#pg_s');if(s)s.style.transform='rotateX(18deg) rotateY('+(-12+8*t)+'deg) translateX('+(-W*P3.k*0.25*t)+'px)'}
+  // piegatura per pratiche: fisarmonica sulle pieghe verticali, poi su quelle orizzontali; davanti resta l'angolo in basso a destra
+  function buildA4(st,k){var fl=foldLines(W,H),xs=[0].concat(fl.v.slice().reverse(),[W]),ys=[0].concat(fl.h.slice().reverse(),[H]);
+    st.style.width=W*k+'px';st.style.height=H*k+'px';
+    // fase 1: fisarmonica sulle pieghe verticali (perno sul bordo destro della colonna che segue)
+    var s1=document.createElement('div');s1.className='fold3d';s1.style.width=W*k+'px';s1.style.height=H*k+'px';st.appendChild(s1);
+    var cols=[],parent=s1;
+    for(var j=xs.length-2;j>=0;j--){var d=document.createElement('div');d.className='fpanel';var w=xs[j+1]-xs[j];
+      d.style.width=w*k+'px';d.style.height=H*k+'px';d.style.left=(j==xs.length-2?xs[j]*k:(-w*k))+'px';d.style.transformOrigin='right center';
+      d.innerHTML=panelHTML(xs[j],0,w,H,k);parent.appendChild(d);cols.push(d);parent=d}
+    // fase 2: la striscia piegata (larga quanto l'ultima colonna) si piega a fisarmonica in orizzontale
+    var x0=xs[xs.length-2],sw=W-x0,s2=document.createElement('div');s2.className='fold3d';
+    s2.style.cssText='position:absolute;top:0;left:'+x0*k+'px;width:'+sw*k+'px;height:'+H*k+'px;display:none';st.appendChild(s2);
+    var rows=[];parent=s2;
+    for(var j=ys.length-2;j>=0;j--){var d=document.createElement('div');d.className='fpanel';var h=ys[j+1]-ys[j];
+      d.style.width=sw*k+'px';d.style.height=h*k+'px';d.style.top=(j==ys.length-2?ys[j]*k:(-h*k))+'px';d.style.left='0px';d.style.transformOrigin='center bottom';
+      d.innerHTML='<div class="fface" style="background-image:url('+IMG+');background-size:'+W*k+'px '+H*k+'px;background-position:'+(-x0*k)+'px '+(-ys[j]*k)+'px"></div>'+
+        '<div class="fface fback" style="transform:rotateX(180deg)"></div>';
+      parent.appendChild(d);rows.push(d);parent=d}
+    P3={mode:'a4',k:k,cols:cols,rows:rows,s1:s1,s2:s2,xs:xs,ys:ys,st:st};setA4(+q('#pg_t').value/100);
+    var nr=ys.length-1,nc=xs.length-1;
+    q('#vs_i').innerHTML='Piegatura UNI per le pratiche: '+nc+' colonne × '+nr+' file = pacchetto A4 di '+(nc*nr)+' strati (circa '+(nc*nr*0.1).toFixed(1).replace('.',',')+' mm). '+
+      '<b>Davanti resta l\'angolo in basso a destra</b>: lì deve stare il cartiglio. La striscia di '+num(xs[1]-xs[0])+' mm a sinistra serve per la foratura.'}
+  function setA4(t){var a=Math.min(1,t*2),b=Math.max(0,t*2-1),k=P3.k;
+    P3.s1.style.display=b>0?'none':'block';P3.s2.style.display=b>0?'block':'none';
+    P3.cols.forEach(function(d,j){d.style.transform=j?'rotateY('+((j%2?1:-1)*179*a)+'deg) translateZ('+0.3*j+'px)':''});
+    P3.rows.forEach(function(d,j){d.style.transform=j?'rotateX('+((j%2?-1:1)*179*b)+'deg) translateZ('+0.3*j+'px)':''});
+    var cx=(W/2-(P3.xs[P3.xs.length-2]+W)/2)*k*a,cy=(H/2-(H-(P3.ys[P3.ys.length-1]-P3.ys[P3.ys.length-2])/2))*k*b;
+    P3.st.style.transform='rotateX(16deg) rotateY(-10deg) translate('+cx+'px,'+cy+'px)'}
+}
+// ---------- pacco per il Comune: tutte le tavole piegate in A4
+function paccoComune(){
+  if(!lastLayout||!lastLayout.sheets.length)return dlg('Non ci sono fogli.');
+  var tot=0,rows='',strati=0;
+  lastLayout.sheets.forEach(function(sh,i){var fl=foldLines(sh.across,sh.length),n=(fl.v.length+1)*(fl.h.length+1),c=sh.copies||1;
+    if(sh.ptype=='fogli'&&sh.across<=300&&sh.length<=300)n=1;
+    tot+=c;strati+=n*c;rows+='<tr><td>Foglio '+(i+1)+'</td><td>'+num(sh.across)+' × '+num(sh.length)+'</td><td class="n">'+c+'</td><td class="n">'+n+'</td></tr>'});
+  var mm=strati*0.1,bars='';for(var j=0;j<Math.min(tot,40);j++)bars+='<div style="height:'+Math.max(3,mm/Math.min(tot,40)*3)+'px;background:'+(j%2?'#f6f6f4':'#fff')+';border:1px solid #ccc;margin-top:-1px;width:180px;transform:translateX('+(j%3)+'px)"></div>';
+  var bg=document.createElement('div');bg.className='modal';
+  bg.innerHTML='<div class="box" style="max-width:640px"><div class="msg"><b>Pacco per il Comune</b> — tutte le tavole piegate in A4</div>'+
+    '<div style="display:flex;gap:22px;align-items:flex-end"><div style="padding:10px;background:var(--side)">'+bars+'<div class="hint" style="text-align:center;margin-top:6px">A4 · '+mm.toFixed(1).replace('.',',')+' mm</div></div>'+
+    '<div style="flex:1"><table><tr><th>Foglio</th><th>mm</th><th class="n">Copie</th><th class="n">Strati</th></tr>'+rows+'</table>'+
+    '<p class="hint">'+tot+' tavole piegate, circa '+mm.toFixed(1).replace('.',',')+' mm di spessore in carta da 80 g: '+(mm<=15?'sta in una cartellina normale':(mm<=40?'serve una cartellina con dorso da '+Math.ceil(mm/10)*10+' mm':'meglio un faldone o due cartelline'))+'. Ricorda i segni di piegatura nelle opzioni.</p></div></div>'+
+    '<div class="bt"><button class="btn pri k">Chiudi</button></div></div>';
+  document.body.appendChild(bg);bg.querySelector('.k').onclick=function(){document.body.removeChild(bg)}}
+
+// ---------- plotter animato durante la stampa
+function plotterAnim(on){var e=$('plotanim');if(!e){e=document.createElement('div');e.id='plotanim';
+  e.innerHTML='<svg viewBox="0 0 160 70" width="160" height="70"><rect x="6" y="8" width="148" height="22" rx="3" fill="var(--ink)"/><rect x="12" y="13" width="40" height="5" fill="var(--paper)" opacity=".5"/>'+
+    '<rect class="phead" x="20" y="26" width="14" height="6" fill="#d85a30"/><rect x="10" y="30" width="2" height="38" fill="var(--ink)"/><rect x="148" y="30" width="2" height="38" fill="var(--ink)"/>'+
+    '<g class="ppaper"><rect x="30" y="30" width="100" height="60" fill="#fff" stroke="var(--faint)"/><g stroke="#1d6fd8" stroke-width="1"><line x1="40" y1="40" x2="90" y2="40"/><line x1="40" y1="48" x2="120" y2="48"/><line x1="60" y1="56" x2="110" y2="56"/></g></g></svg>';
+  $('prog').insertBefore(e,$('prog').firstChild)}e.style.display=on?'block':'none'}
+
+// ---------- tasto segreto: origami (5 clic sul logo)
+(function(){var n=0,t=0;function hit(){var now=Date.now();if(now-t>1800)n=0;t=now;if(++n>=5){n=0;origami()}}
+  $('logo').addEventListener('click',hit);$('wordmark').addEventListener('click',hit)})();
+function origami(){var bg=document.createElement('div');bg.className='modal';
+  var M=[['gru','Gru','🕊'],['rana','Rana saltatrice','🐸'],['barchetta','Barchetta','⛵'],['aeroplano','Aeroplano','✈']];
+  bg.innerHTML='<div class="box"><div class="msg"><b>Tasto origami</b>\nFogli con le pieghe già stampate: tratteggio a valle, tratto-punto a monte, e i passaggi numerati.</div>'+
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">'+M.map(function(m){return '<button class="btn om" data-m="'+m[0]+'" style="padding:14px"><span style="font-size:24px">'+m[2]+'</span><br>'+m[1]+'</button>'}).join('')+'</div>'+
+    '<div class="frm"><span>Foglio</span><select id="o_p"><option>A4</option><option>A3</option></select></div><div class="bt"><button class="btn c">Chiudi</button></div></div>';
+  document.body.appendChild(bg);bg.querySelector('.c').onclick=function(){document.body.removeChild(bg)};
+  Array.prototype.forEach.call(bg.querySelectorAll('.om'),function(b){b.onclick=function(){var p=bg.querySelector('#o_p').value;document.body.removeChild(bg);
+    post('/api/origami',{model:b.getAttribute('data-m'),paper:p}).then(function(r){if(r.error)return dlg(r.error);items.forEach(function(i){i.sel=false});window.__added(r);
+      dlg('Foglio origami pronto in elenco: stampalo su '+p+' alla stampante a fogli, poi segui le linee.')})}})}
 // ---------- finestre di dialogo interne (identiche in app e browser)
 function dlg(msg,o){o=o||{};return new Promise(function(res){
   var bg=document.createElement('div');bg.className='modal';
