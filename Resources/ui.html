@@ -64,7 +64,7 @@ input[type=checkbox]{accent-color:var(--ink)}
 .item .meta{color:var(--muted);font-size:11.5px}
 .item .ctl{display:flex;gap:6px;align-items:center}
 .item .ctl input{width:48px}
-.item .ctl select{max-width:110px}
+.item .ctl select{max-width:132px}
 .item img{transition:transform .15s}
 .x{border:0;background:none;color:var(--faint);font-size:16px;cursor:pointer}
 .x:hover{color:var(--ink)}
@@ -189,6 +189,16 @@ body:not(.fogli) .fogli-only{display:none}
     <label><input type="checkbox" class="opt" id="cutmarks"> Segni di taglio</label>
     </div>
     <label><input type="checkbox" class="opt" id="label"> Etichetta commessa/data</label><br>
+    <div class="row" style="margin:2px 0 10px"><button class="btn small rbtn" id="stampbtn" onclick="toggleStamp()">Timbro: spento</button>
+      <input type="checkbox" class="opt" id="stamp" style="display:none"><span class="hint">testo, data e scala sulle tavole</span></div>
+    <div id="stampopts" style="display:none;margin:-2px 0 10px;padding-left:10px;border-left:2px solid var(--ink)">
+      <label>Testo <select class="opt" id="stamp_text"><option value="">nessuno</option><option>BOZZA</option><option>PER APPROVAZIONE</option>
+        <option>COPIA NON VALIDA</option><option>COPIA DI LAVORO</option><option>ANNULLA E SOSTITUISCE</option><option>DEPOSITATO</option></select></label>
+      <label>Posizione <select class="opt" id="stamp_pos"><option value="tl">in alto a sinistra</option><option value="tr">in alto a destra</option>
+        <option value="bl">in basso a sinistra</option><option value="br">in basso a destra</option><option value="diag">testo grande in diagonale</option></select></label><br>
+      <label><input type="checkbox" class="opt" id="stamp_date"> data e ora di stampa</label>
+      <label><input type="checkbox" class="opt" id="stamp_scale"> scala (o «non in scala» se ridotta)</label>
+    </div>
     <label>Colore <select class="opt" id="color"><option value="color">Colori</option><option value="monochrome">Scala di grigi</option></select></label>
     <label>Qualità <select class="opt" id="quality"><option value="">Default</option><option value="3">Bozza</option><option value="4">Normale</option><option value="5">Alta</option></select></label>
     <span class="rotolo-only"><label>Spazio tra tavole <input class="opt" id="gap" type="number" min="0" step="1"> mm</label>
@@ -213,8 +223,13 @@ body:not(.fogli) .fogli-only{display:none}
       <label style="margin:0">Stampante <select class="opt" id="printer" style="min-width:220px"></select></label>
       <select id="ptype" title="Tipo di stampante"><option value="rotolo">Plotter a rotolo</option><option value="fogli">Stampante a fogli</option></select>
       <label style="margin:0" class="fogli-only">Carta <select id="paper"><option value="auto">Automatica (A4 o A3)</option><option value="A4">A4</option><option value="A3">A3</option><option value="A3+">A3+</option></select></label>
-      <span class="hint fogli-only">una tavola per foglio, ridotta se non ci sta</span>
+      <label style="margin:0" class="fogli-only">Pagine per foglio <select id="nup"><option value="1">1</option><option value="2">2</option><option value="4">4</option>
+        <option value="6">6</option><option value="8">8</option><option value="9">9</option><option value="16">16</option></select></label>
+      <label style="margin:0" class="fogli-only">Fronte-retro <select id="sides"><option value="one-sided">no</option>
+        <option value="two-sided-long-edge">lato lungo</option><option value="two-sided-short-edge">lato corto</option></select></label>
     </div>
+    <div class="row" id="drvmain" style="margin-bottom:6px"></div>
+    <div id="drvall" style="display:none;margin-bottom:8px"></div>
     <div class="row">
       <button class="btn pri" onclick="stampa()">Stampa</button>
       <button class="btn" onclick="esporta()">Esporta PDF impaginato</button>
@@ -303,8 +318,8 @@ body:not(.fogli) .fogli-only{display:none}
 
 <script>
 var S = {}, items = [], lastLayout = null, seq = 0, timer = null;
-var OPT = ['orient','printer','gap','max_len','nesting','oversize','cutmarks','label','color','quality','dry_run'];
-var SCALES = [['100','100%'],['pct:50','50%'],['pct:pct','% personalizzata…'],['fit:A0','Adatta A0'],['fit:A1','Adatta A1'],['fit:A2','Adatta A2'],['fit:A3','Adatta A3'],['fit:A4','Adatta A4']];
+var OPT = ['orient','printer','gap','max_len','nesting','oversize','cutmarks','label','color','quality','dry_run','stamp','stamp_text','stamp_pos','stamp_date','stamp_scale'];
+var SCALES = [['100','100%'],['arch:ask','Scala architettonica…'],['pct:50','50%'],['pct:pct','% personalizzata…'],['fit:A0','Adatta A0'],['fit:A1','Adatta A1'],['fit:A2','Adatta A2'],['fit:A3','Adatta A3'],['fit:A4','Adatta A4']];
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 // ---------- ponte con l'app (Swift)
@@ -347,11 +362,14 @@ $('cfgp').onchange=showCfg;
 Array.prototype.forEach.call(document.querySelectorAll('.pcfg'),function(e){e.addEventListener('change',function(){
   var v={},k=e.getAttribute('data-k');v[k]=e.type=='number'?parseFloat(e.value||0):e.value;saveCfg($('cfgp').value,v)})});
 function showPtype(){var c=PCFG[$('printer').value]||{type:'rotolo',paper:'auto'};
+  $('nup').value=String(c.nup||1);$('sides').value=c.sides||'one-sided';
   $('ptype').value=c.type;$('paper').value=c.paper;document.body.classList.toggle('fogli',c.type=='fogli');
   $('prevtitle').textContent=c.type=='fogli'?'Anteprima dei fogli':'Anteprima sul rotolo'}
 function savePtype(){var p=$('printer').value;saveCfg(p,{type:$('ptype').value,paper:$('paper').value})}
 $('ptype').onchange=savePtype;$('paper').onchange=savePtype;
-$('printer').addEventListener('change',function(){$('cfgp').value=$('printer').value;showCfg();showPtype();stato(true)});
+$('nup').onchange=function(){saveCfg($('printer').value,{nup:parseInt(this.value)})};
+$('sides').onchange=function(){saveCfg($('printer').value,{sides:this.value})};
+$('printer').addEventListener('change',function(){$('cfgp').value=$('printer').value;showCfg();showPtype();loadDriver();stato(true)});
 function onOpt(){S=readOpts();$('drypill').classList.toggle('off',!S.dry_run);post('/api/settings',S);relayout()}
 function fillPresets(){var p=(window.SETTINGS&&SETTINGS.presets)||{};$('preset').innerHTML='<option value="">—</option>'+Object.keys(p).map(function(n){return '<option>'+esc(n)+'</option>'}).join('')}
 $('preset').onchange=function(){var p=SETTINGS.presets[this.value];if(!p)return;writeOpts(p);onOpt()};
@@ -370,7 +388,7 @@ function init(){
     $('cfgp').innerHTML=$('printer').innerHTML;
     S=readOpts();$('drypill').classList.toggle('off',!S.dry_run);
     if(S.printer&&S.printer!=r.settings.printer)post('/api/settings',S);
-    showPtype();$('cfgp').value=$('printer').value;showCfg();
+    showPtype();$('cfgp').value=$('printer').value;showCfg();showStamp();loadDriver();
     fillPresets();
     Array.prototype.forEach.call(document.querySelectorAll('.opt'),function(e){e.addEventListener('change',onOpt)});
     $('allscale').innerHTML='<option value="">— scala —</option>'+SCALES.filter(function(s){return s[0]!='pct:pct'}).map(function(s){return '<option value="'+s[0]+'">'+s[1]+'</option>'}).join('');
@@ -414,7 +432,7 @@ window.__added=function(r){
 function scaleOptions(cur){
   var h='',found=false;
   SCALES.forEach(function(s){if(s[0]==cur)found=true;h+='<option value="'+s[0]+'"'+(s[0]==cur?' selected':'')+'>'+s[1]+'</option>'});
-  if(!found)h='<option value="'+cur+'" selected>'+cur.replace('pct:','')+'%</option>'+h;
+  if(!found)h='<option value="'+cur+'" selected>'+(cur.indexOf('arch:')==0?'1:'+cur.split(':')[1]+' → 1:'+cur.split(':')[2]:cur.replace('pct:','')+'%')+'</option>'+h;
   return h;
 }
 var VIEW='elenco';
@@ -453,12 +471,58 @@ function renderItems(){
       '<button class="x" title="Rimuovi" onclick="items.splice('+k+',1);renderItems();relayout()">×</button></div></div>';
   }).join('');
 }
+var ARCH=[1,2,5,10,20,25,50,100,200,250,500,1000,2000,5000,10000];
+function askArch(cb){
+  var bg=document.createElement('div');bg.className='modal';
+  var o=function(d){return ARCH.map(function(n){return '<option value="'+n+'"'+(n==d?' selected':'')+'>1:'+n+'</option>'}).join('')};
+  bg.innerHTML='<div class="box"><div class="msg"><b>Scala architettonica</b></div><div class="frm">'+
+    '<span>Il disegno è in scala</span><select id="a_from">'+o(100)+'</select><span>Stampalo in scala</span><select id="a_to">'+o(200)+'</select></div>'+
+    '<div class="hint" style="margin:-8px 0 14px">Es. tavola in 1:100 stampata in 1:200 = ridotta al 50%.</div>'+
+    '<div class="bt"><button class="btn c">Annulla</button><button class="btn pri k">Applica</button></div></div>';
+  document.body.appendChild(bg);
+  bg.querySelector('.c').onclick=function(){document.body.removeChild(bg);cb(null)};
+  bg.querySelector('.k').onclick=function(){var a=bg.querySelector('#a_from').value,b=bg.querySelector('#a_to').value;document.body.removeChild(bg);cb('arch:'+a+':'+b)};
+}
 function setScale(k,v){
+  if(v=='arch:ask'){askArch(function(s){if(s)items[k].scale=s;renderItems();relayout()});return}
   if(v=='pct:pct'){dlg('Percentuale di scala (es. 75):',{input:'75',cancel:true}).then(function(p){p=parseFloat(p);if(!p||p<=0){renderItems();return}
     items[k].scale='pct:'+p;renderItems();relayout()});return}
   items[k].scale=v;renderItems();relayout();
 }
-$('allscale').onchange=function(){var v=this.value;if(!v)return;items.forEach(function(i){if(i.sel)i.scale=v});this.value='';renderItems();relayout()};
+$('allscale').onchange=function(){var v=this.value;if(!v)return;this.value='';
+  function ap(s){if(!s)return;items.forEach(function(i){if(i.sel)i.scale=s});renderItems();relayout()}
+  if(v=='arch:ask')askArch(ap);else ap(v)};
+// ---------- timbro (facoltativo)
+function showStamp(){var on=$('stamp').checked;$('stampbtn').textContent='Timbro: '+(on?'acceso':'spento');$('stampbtn').classList.toggle('on',on);
+  $('stampopts').style.display=on?'block':'none'}
+function toggleStamp(){$('stamp').checked=!$('stamp').checked;showStamp();onOpt()}
+// ---------- opzioni del driver della stampante scelta
+var DRV={options:[],values:{}};
+var DLAB=[[/^(MediaType|media-type|HPPaperType|EPIJ_Medi|BRMediaType)/i,'Tipo di carta'],[/^(InputSlot|media-source|BRInputSlot|EPIJ_PSrc)/i,'Alimentazione'],
+  [/cut/i,'Taglio'],[/(quality|Resolution|OutputMode|EPIJ_Qual)/i,'Qualità (driver)']];
+var DVAL={Plain:'Carta comune',PlainPaper:'Carta comune',Bond:'Carta comune (Bond)',Coated:'Patinata',HeavyCoated:'Patinata pesante',Glossy:'Lucida',
+  Photo:'Fotografica',PhotoGlossy:'Fotografica lucida',Matte:'Opaca',Transparency:'Lucido trasparente',Auto:'Automatica',Automatic:'Automatica',
+  Manual:'Manuale',Rear:'Posteriore',RearTray:'Posteriore',Roll:'Rotolo',Roll1:'Rotolo',Sheet:'Foglio singolo',Tray1:'Cassetto 1',Tray2:'Cassetto 2',
+  Upper:'Superiore',Lower:'Inferiore',None:'Nessuno',True:'Sì',False:'No',Draft:'Bozza',Normal:'Normale',High:'Alta',Best:'Massima',Fast:'Veloce',
+  DuplexNoTumble:'Fronte-retro lato lungo',DuplexTumble:'Fronte-retro lato corto',Gray:'Scala di grigi',RGB:'Colori',CMYK:'Colori'};
+function dlabel(o){for(var i=0;i<DLAB.length;i++)if(DLAB[i][0].test(o.key))return DLAB[i][1];return o.label}
+function dval(v){return DVAL[v]||v}
+function loadDriver(){var p=$('printer').value;if(!p){$('drvmain').innerHTML='';return}
+  api('/api/driver?p='+encodeURIComponent(p)).then(function(r){if(r.error)return;DRV={options:r.options||[],values:r.values||{}};renderDriver()})}
+function dsel(o){var cur=DRV.values[o.key]||'';
+  return '<label style="margin:0 14px 6px 0">'+esc(dlabel(o))+' <select data-dk="'+esc(o.key)+'"><option value="">predefinito'+(o.def?' ('+esc(dval(o.def))+')':'')+'</option>'+
+    o.values.map(function(v){return '<option value="'+esc(v)+'"'+(v==cur?' selected':'')+'>'+esc(dval(v))+'</option>'}).join('')+'</select></label>'}
+function renderDriver(){
+  var main=[],rest=[];
+  DRV.options.forEach(function(o){if(/^(Duplex|sides|ColorModel|print-color-mode)$/i.test(o.key))return;
+    (DLAB.some(function(d){return d[0].test(o.key)})?main:rest).push(o)});
+  $('drvmain').innerHTML=main.map(dsel).join('')+(rest.length?'<button class="btn small" onclick="var d=$(\'drvall\');d.style.display=d.style.display==\'none\'?\'block\':\'none\'">Altre opzioni del driver ('+rest.length+')</button>':'')+
+    (DRV.options.length?'':'<span class="hint">Il driver di questa stampante non ha opzioni da scegliere.</span>');
+  $('drvall').innerHTML=rest.map(dsel).join('');
+  Array.prototype.forEach.call(document.querySelectorAll('[data-dk]'),function(s){s.onchange=function(){
+    var k=s.getAttribute('data-dk');if(s.value)DRV.values[k]=s.value;else delete DRV.values[k];
+    saveCfg($('printer').value,{driver:DRV.values})}});
+}
 function ruota(k){items[k].rot=(items[k].rot+90)%360;renderItems();relayout()}
 $('alltrans').onchange=function(){var v=this.value;if(!v)return;items.forEach(function(i){if(!i.sel)return;
   if(v.charAt(0)=='r')i.rot=parseInt(v.slice(1));else if(v=='mh')i.mh=!i.mh;else if(v=='mv')i.mv=!i.mv;else{i.mh=false;i.mv=false}});

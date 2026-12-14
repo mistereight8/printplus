@@ -65,6 +65,11 @@ enum SelfTest {
             ("02_affianca_risparmio", ["nesting": true, "orient": "risparmio"], items()),
             ("03_singoli_comePDF", ["nesting": false, "orient": "pdf"], items()),
             ("08_fogli_auto", ["ptype": "fogli", "paper": "auto", "label": false], items([2: ["rot": 90]])),
+            ("09_fogli_4perA4_timbro", ["ptype": "fogli", "paper": "A4", "nup": 4, "stamp": true, "stamp_text": "Bozza",
+                                        "stamp_pos": "tr", "stamp_date": true, "stamp_scale": true], items()),
+            ("10_rotolo_timbro_diag_scala", ["nesting": true, "orient": "verticale", "stamp": true, "stamp_text": "Per approvazione",
+                                             "stamp_pos": "diag", "stamp_date": true, "stamp_scale": true],
+             items([1: ["scale": "arch:100:200"], 5: ["scale": "fit:A2"]])),
             ("04_rotazioni_specchi", ["nesting": false, "orient": "pdf"],
              items([1: ["rot": 90], 2: ["mh": true], 3: ["mv": true], 4: ["rot": 180, "mh": true], 5: ["scale": "fit:A3"]])),
         ]

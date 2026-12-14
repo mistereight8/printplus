@@ -62,7 +62,8 @@ final class Api {
     }
 
     /// Tipo di stampante: "rotolo" (plotter) o "fogli" (A4/A3). Default dal nome della coda.
-    static let cfgKeys = ["type", "paper", "roll_width", "margin", "sheet_margin", "costo_mq", "costo_foglio", "printer_host", "extra"]
+    static let cfgKeys = ["type", "paper", "roll_width", "margin", "sheet_margin", "costo_mq", "costo_foglio", "printer_host", "extra",
+                          "driver", "nup", "sides"]
 
     /// Impostazioni di una stampante: tipo ("rotolo" plotter / "fogli"), carta, rotolo, margini, costi, IP, opzioni driver.
     /// Valori di partenza dal nome della coda e dalle impostazioni generali delle versioni precedenti.
@@ -76,6 +77,7 @@ final class Api {
             "roll_width": s["roll_width"] ?? 914, "margin": s["margin"] ?? 5, "sheet_margin": 5,
             "costo_mq": isRoll ? (s["costo_mq"] ?? 0) : 0, "costo_foglio": 0,
             "printer_host": isRoll ? (s["printer_host"] ?? "") : "", "extra": isRoll ? (s["extra"] ?? "") : "",
+            "driver": [String: Any](), "nup": 1, "sides": "one-sided",
         ]
         for k in Api.cfgKeys { if let v = cfg[k] { out[k] = v } }
         return out
@@ -88,7 +90,7 @@ final class Api {
         for (k, v) in given { s[k] = v }
         let c = printerCfg(dstr(s["printer"]), s)
         for k in Api.cfgKeys { s[k == "type" ? "ptype" : k] = c[k] }
-        for k in ["ptype", "paper"] { if let v = given[k] { s[k] = v } }   // usato dall'autotest
+        for k in ["ptype", "paper", "nup", "sides"] { if let v = given[k] { s[k] = v } }   // usato dall'autotest
         return s
     }
 
@@ -122,13 +124,20 @@ final class Api {
             let urot = ((Int(dnum(it["rot"])) % 360) + 360) % 360
             let mh = dbool(it["mh"]), mv = dbool(it["mv"])
             var e = Layout.effective(pg.w, pg.h, scale: scale, urot: urot)
-            if fogli {   // riduce la tavola al foglio, se serve
+            let nup = Int(dnum(st["nup"], 1))
+            if fogli && nup > 1 {   // più pagine per foglio: ogni pagina ridotta alla sua casella
+                let paper = dstr(st["paper"], "auto")
+                let c = Layout.nupCell(paper == "auto" || paper.isEmpty ? "A4" : paper, nup, margin: dnum(st["sheet_margin"], 5))
+                let k1 = min(c.w / e.bw, c.h / e.bh), k2 = min(c.w / e.bh, c.h / e.bw)
+                let k = min(1, max(k1, k2))
+                if k < 1 { e = (e.bw * k, e.bh * k, e.s * k, e.ox * k, e.oy * k) }
+            } else if fogli {   // riduce la tavola al foglio, se serve
                 let k = Layout.sheetPaper(e.bw, e.bh, paper: dstr(st["paper"], "auto"), margin: dnum(st["sheet_margin"], 5)).s
                 if k < 1 { e = (e.bw * k, e.bh * k, e.s * k, e.ox * k, e.oy * k) }
             }
             let key = "\(f.id):\(idx):\(scale):\(urot):\(mh ? 1 : 0)\(mv ? 1 : 0)"
             refs[key] = Ref(file: f, page: idx, w: pg.w, h: pg.h, fmt: pg.fmt, urot: urot, mh: mh, mv: mv,
-                            bw: e.bw, bh: e.bh, s: e.s, ox: e.ox, oy: e.oy)
+                            bw: e.bw, bh: e.bh, s: e.s, ox: e.ox, oy: e.oy, scale: scale)
             pieces.append(Piece(ref: key, bw: e.bw, bh: e.bh, copies: max(1, Int(dnum(it["copies"], 1))),
                                 name: "\(f.name) p.\(idx + 1)"))
         }
@@ -244,6 +253,10 @@ final class Api {
             DispatchQueue.main.async { self.lastStatus = res }
             return res
 
+        case "/api/driver":
+            let pr = q["p"] ?? dstr(settings()["printer"])
+            return ["options": PrintSys.driverOptions(pr), "values": printerCfg(pr, settings())["driver"] ?? [String: Any]()]
+
         case "/api/options":
             return PrintSys.options(q["p"] ?? "")
 
@@ -325,34 +338,66 @@ final class Api {
         var lines: [String] = [], rows: [[String]] = [], ids: [String] = []
         let roll = dnum(st["roll_width"], 914), cmq = dnum(st["costo_mq"]), cfo = dnum(st["costo_foglio"])
         let lf = DateFormatter(); lf.dateFormat = "yyyy-MM-dd HH:mm"
-        for (i, sh) in sheets.enumerated() {
-            let pdf = outDir.appendingPathComponent(String(format: "%@_%@_foglio%02d.pdf", safe, st0, i + 1))
-            progress?(i, sheets.count, "Preparazione del foglio \(i + 1) di \(sheets.count)…")
-            try pdfQueue.sync { try Composer.build([sh], refs: refs, st: st, to: pdf, label: label) }
-            let args = PrintSys.lpArgs(st, pdf: pdf, across: sh.across, length: sh.length, copies: sh.copies, paper: sh.paper)
-            let n = sh.places.count
-            let desc = "Foglio \(i + 1): " + (sh.paper.isEmpty ? "" : sh.paper + " ") + "\(Int(sh.across.rounded())) × \(Int(sh.length.rounded())) mm, \(n) tavol\(n == 1 ? "a" : "e"), \(sh.copies) cop\(sh.copies == 1 ? "ia" : "ie")"
+        // Lavori: sul rotolo un lavoro per foglio; sulle stampanti a fogli un solo lavoro per formato di carta
+        // (serve per fronte-retro e copie fascicolate).
+        struct Job { var orig: [Sheet]; var pages: [Sheet]; var copies: Int; var paper: String }
+        var jobs: [Job] = []
+        if dstr(st["ptype"]) == "fogli" {
+            for sh in sheets {
+                if let last = jobs.last, last.paper == sh.paper { jobs[jobs.count - 1].orig.append(sh) }
+                else { jobs.append(Job(orig: [sh], pages: [], copies: 1, paper: sh.paper)) }
+            }
+            for k in jobs.indices {
+                let cs = Set(jobs[k].orig.map { $0.copies })
+                if cs.count == 1 {
+                    jobs[k].copies = cs.first!
+                    jobs[k].pages = jobs[k].orig
+                } else {
+                    jobs[k].pages = jobs[k].orig.flatMap { sh in Array(repeating: sh, count: max(1, sh.copies)) }
+                }
+            }
+        } else {
+            jobs = sheets.map { Job(orig: [$0], pages: [$0], copies: $0.copies, paper: "") }
+        }
+
+        for (i, jb) in jobs.enumerated() {
+            let pdf = outDir.appendingPathComponent(String(format: "%@_%@_%02d.pdf", safe, st0, i + 1))
+            progress?(i, jobs.count, "Preparazione \(jobs.count > 1 ? "del lavoro \(i + 1) di \(jobs.count)" : "della stampa")…")
+            try pdfQueue.sync { try Composer.build(jb.pages, refs: refs, st: st, to: pdf, label: label) }
+            let first = jb.pages[0]
+            let args = PrintSys.lpArgs(st, pdf: pdf, across: first.across, length: first.length, copies: jb.copies, paper: jb.paper)
+            let n = jb.orig.reduce(0) { $0 + $1.places.count }
+            let desc: String
+            if jb.paper.isEmpty {
+                desc = "Foglio \(i + 1): \(Int(first.across.rounded())) × \(Int(first.length.rounded())) mm, \(n) tavol\(n == 1 ? "a" : "e"), \(jb.copies) cop\(jb.copies == 1 ? "ia" : "ie")"
+            } else {
+                desc = "Lavoro \(i + 1): \(jb.pages.count) fogli \(jb.paper), \(n) pagin\(n == 1 ? "a" : "e"), \(jb.copies) cop\(jb.copies == 1 ? "ia" : "ie")"
+                    + (jb.copies > 1 ? " fascicolate" : "")
+            }
             if dbool(st["dry_run"]) {
                 lines.append("[PROVA] " + desc + "\n   " + PrintSys.shellLine(args))
                 continue
             }
-            progress?(i, sheets.count, "Invio del foglio \(i + 1) di \(sheets.count)…")
+            progress?(i, jobs.count, "Invio \(jobs.count > 1 ? "del lavoro \(i + 1) di \(jobs.count)" : "alla stampante")…")
             let r = PrintSys.run("/usr/bin/lp", args)
             let esito = r.code == 0 ? "ok" : "errore"
             if let m = r.out.range(of: "request id is ([^ ]+)", options: .regularExpression) {
                 ids.append(String(r.out[m].dropFirst("request id is ".count)))
             }
             lines.append((r.code == 0 ? "OK      " : "ERRORE  ") + desc + " — " + r.out.trimmingCharacters(in: .whitespacesAndNewlines))
-            let paper = (sh.paper.isEmpty ? sh.length * roll : sh.across * sh.length) / 1e6
-            let share = 1.0 / Double(max(1, n))
-            let c = Double(sh.copies)
-            for p in sh.places {
-                guard let rf = refs[p.ref] else { continue }
-                let fmt = rf.s == 1 ? rf.fmt : String(format: "%@ (scala %.0f%%)", rf.fmt, rf.s * 100)
-                rows.append([lf.string(from: now), commessa, "\(rf.file.name) p.\(rf.page + 1)", fmt, String(sh.copies),
-                             dstr(st["color"]), String(r3(rf.bw * rf.bh / 1e6 * c)), String(sh.paper.isEmpty ? r3(sh.length / 1000 * share * c) : 0),
-                             String(r3(paper * share * c)),
-                             String(r2(!sh.paper.isEmpty && cfo > 0 ? share * c * cfo : paper * share * c * cmq)), esito])
+            for sh in jb.orig {
+                let n1 = sh.places.count
+                let paper = (sh.paper.isEmpty ? sh.length * roll : sh.across * sh.length) / 1e6
+                let share = 1.0 / Double(max(1, n1))
+                let c = Double(jb.copies > 1 ? jb.copies : sh.copies)
+                for p in sh.places {
+                    guard let rf = refs[p.ref] else { continue }
+                    let fmt = rf.s == 1 ? rf.fmt : String(format: "%@ (scala %.0f%%)", rf.fmt, rf.s * 100)
+                    rows.append([lf.string(from: now), commessa, "\(rf.file.name) p.\(rf.page + 1)", fmt, String(Int(c)),
+                                 dstr(st["color"]), String(r3(rf.bw * rf.bh / 1e6 * c)), String(sh.paper.isEmpty ? r3(sh.length / 1000 * share * c) : 0),
+                                 String(r3(paper * share * c)),
+                                 String(r2(!sh.paper.isEmpty && cfo > 0 ? share * c * cfo : paper * share * c * cmq)), esito])
+                }
             }
         }
         if !rows.isEmpty {
@@ -360,10 +405,10 @@ final class Api {
             lines.append("\nRegistro aggiornato: " + logURL.path)
         }
         let ok = !rows.isEmpty && rows.allSatisfy { $0.last == "ok" }
-        progress?(sheets.count, sheets.count, "Inviati \(sheets.count) fogli")
+        progress?(jobs.count, jobs.count, "Inviato")
         let failed = rows.filter { $0.last != "ok" }.count
         return ["log": lines.joined(separator: "\n"), "summary": summary(sheets, refs, st), "ok": ok,
-                "ids": ids, "sheets": sheets.count, "failed": failed, "printer": dstr(st["printer"])]
+                "ids": ids, "sheets": jobs.count, "failed": failed, "printer": dstr(st["printer"])]
     }
 
     // MARK: Registro CSV (stesso formato della versione precedente)

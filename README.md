@@ -18,6 +18,9 @@ Compatibile da **macOS 10.14 Mojave** fino all'ultimo macOS, su Mac Intel e Appl
 - Stato del plotter via rete (IPP): inchiostri, carta, avvisi; coda di stampa con annullamento.
 - Foglio di prova orientamento; modalità prova (mostra i comandi senza stampare).
 - Grafica come Hyper+ (bianco e nero, linee sottili, Helvetica Neue, logo dello studio, tema chiaro e scuro).
+- Opzioni del driver come menu per ogni stampante: tipo di carta, alimentazione (cassetto, posteriore, rotolo), taglio, qualità e altre.
+- Scala architettonica per tavola (es. da 1:100 a 1:200) e timbro facoltativo (testo, data, scala o «non in scala»).
+- Stampanti a fogli: più pagine per foglio, fronte-retro, copie fascicolate; stato via Bonjour senza IP.
 - Avanzamento della stampa (preparazione, invio, lavori completati) e avvisi in chiaro: carta esaurita o inceppata, sportello aperto, inchiostro, coda in pausa (con «Riprendi la coda»), stampante non raggiungibile.
 
 Registro, impostazioni e preset sono gli stessi di Signorstampatutto/Print+ 4 (cartella `Documenti/Print+`, ripresi da soli).

@@ -119,6 +119,7 @@ struct Ref {
     var s: Double
     var ox: Double
     var oy: Double
+    var scale: String = "100"   // scelta di scala (per il timbro)
 }
 
 struct LayoutError: Error { let message: String }
@@ -129,6 +130,13 @@ enum Layout {
         -> (bw: Double, bh: Double, s: Double, ox: Double, oy: Double) {
         var w = w0, h = h0
         if urot % 180 == 90 { swap(&w, &h) }
+        if scale.hasPrefix("arch:") {   // scala architettonica arch:100:200 = da 1:100 a 1:200
+            let p = scale.split(separator: ":")
+            if p.count == 3, let a = Double(p[1]), let b = Double(p[2]), a > 0, b > 0 {
+                let s = a / b
+                return (w * s, h * s, s, 0, 0)
+            }
+        }
         if scale.hasPrefix("pct:") {
             let s = max(1.0, dnum(String(scale.dropFirst(4)), 100)) / 100.0
             return (w * s, h * s, s, 0, 0)
@@ -153,9 +161,56 @@ enum Layout {
         return (n, f.0, f.1, min(1, min((f.0 - 2 * m) / short, (f.1 - 2 * m) / long)))
     }
 
+    /// Griglia per N pagine su un foglio verticale.
+    static func nupGrid(_ n: Int) -> (Int, Int) {
+        switch n {
+        case 2: return (1, 2)
+        case 4: return (2, 2)
+        case 6: return (2, 3)
+        case 8: return (2, 4)
+        case 9: return (3, 3)
+        case 16: return (4, 4)
+        default: return (1, max(1, n))
+        }
+    }
+
+    static func nupCell(_ paper: String, _ n: Int, margin m: Double) -> (w: Double, h: Double) {
+        let f = Formats.size(paper) ?? (210, 297)
+        let (c, r) = nupGrid(n)
+        return ((f.0 - 2 * m - Double(c - 1) * 4) / Double(c), (f.1 - 2 * m - Double(r - 1) * 4) / Double(r))
+    }
+
     static func layout(_ pieces: [Piece], _ st: [String: Any]) throws -> [Sheet] {
         if dstr(st["ptype"]) == "fogli" {
             let m = dnum(st["sheet_margin"], 5), paper = dstr(st["paper"], "auto")
+            let nup = Int(dnum(st["nup"], 1))
+            if nup > 1 {
+                // più pagine per foglio, nell'ordine del documento
+                let pname = paper == "auto" || paper.isEmpty ? "A4" : paper
+                let f = Formats.size(pname) ?? (210, 297)
+                let (cols, rows) = nupGrid(nup)
+                let c = nupCell(pname, nup, margin: m)
+                // copie tutte uguali: il set si stampa una volta e le copie le fa la stampante, fascicolate
+                let same = Set(pieces.map { $0.copies }).count == 1
+                let setCopies = same ? max(1, pieces.first?.copies ?? 1) : 1
+                var all: [Piece] = []
+                for p in pieces { for _ in 0..<(same ? 1 : max(1, p.copies)) { all.append(p) } }
+                var sheets: [Sheet] = []
+                var i = 0
+                while i < all.count {
+                    var places: [Place] = []
+                    for k in 0..<(cols * rows) where i < all.count {
+                        let p = all[i]; i += 1
+                        let cellLand = c.w > c.h
+                        let rot = (p.bw > p.bh + 0.01) != cellLand
+                        let pw = rot ? p.bh : p.bw, ph = rot ? p.bw : p.bh
+                        let cx = m + Double(k % cols) * (c.w + 4), cy = m + Double(k / cols) * (c.h + 4)
+                        places.append(Place(ref: p.ref, x: cx + (c.w - pw) / 2, y: cy + (c.h - ph) / 2, w: pw, h: ph, rot: rot))
+                    }
+                    sheets.append(Sheet(across: f.0, length: f.1, copies: setCopies, places: places, paper: pname))
+                }
+                return sheets
+            }
             return pieces.map { p in
                 let sp = sheetPaper(p.bw, p.bh, paper: paper, margin: m)
                 let rot = p.bw > p.bh + 0.01          // tavola orizzontale: ruotata sul foglio verticale
@@ -341,13 +396,73 @@ enum Composer {
         return t(tr, translate: X, Y)
     }
 
-    static func drawText(_ ctx: CGContext, _ s: String, at p: CGPoint, size: CGFloat, bold: Bool = false) {
+    static func drawText(_ ctx: CGContext, _ s: String, at p: CGPoint, size: CGFloat, bold: Bool = false,
+                         color: NSColor = .black) {
         let ns = NSGraphicsContext(cgContext: ctx, flipped: false)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = ns
         let font = NSFont(name: bold ? "Helvetica-Bold" : "Helvetica", size: size) ?? NSFont.systemFont(ofSize: size)
-        (s as NSString).draw(at: p, withAttributes: [.font: font, .foregroundColor: NSColor.black])
+        (s as NSString).draw(at: p, withAttributes: [.font: font, .foregroundColor: color])
         NSGraphicsContext.restoreGraphicsState()
+    }
+
+    static func textWidth(_ s: String, size: CGFloat, bold: Bool = false) -> CGFloat {
+        let font = NSFont(name: bold ? "Helvetica-Bold" : "Helvetica", size: size) ?? NSFont.systemFont(ofSize: size)
+        return (s as NSString).size(withAttributes: [.font: font]).width
+    }
+
+    /// Testo della scala per il timbro.
+    static func scaleText(_ r: Ref) -> String {
+        if r.scale.hasPrefix("arch:") {
+            let p = r.scale.split(separator: ":")
+            if p.count == 3 { return "SCALA 1:\(p[2])  (disegno 1:\(p[1]))" }
+        }
+        if abs(r.s - 1) < 0.001 { return "STAMPA AL 100%" }
+        return String(format: "RIDOTTA AL %.0f%% — NON IN SCALA", r.s * 100)
+    }
+
+    /// Timbro facoltativo sulla tavola: testo, data, scala. Disegnato nel verso di lettura della tavola.
+    static func drawStamp(_ ctx: CGContext, _ r: Ref, _ pl: Place, sheetHeight H: CGFloat, _ st: [String: Any], date: String) {
+        var lines: [String] = []
+        let txt = dstr(st["stamp_text"]).trimmingCharacters(in: .whitespaces)
+        if !txt.isEmpty { lines.append(txt.uppercased()) }
+        if dbool(st["stamp_date"]) { lines.append(date) }
+        if dbool(st["stamp_scale"]) { lines.append(scaleText(r)) }
+        guard !lines.isEmpty else { return }
+        var bt = CGAffineTransform.identity
+        if pl.rot { bt = t(t(bt, rotate: 90), translate: CGFloat(r.bh) * MM, 0) }
+        bt = t(bt, translate: CGFloat(pl.x) * MM, H - CGFloat(pl.y + pl.h) * MM)
+        let W = CGFloat(r.bw) * MM, Hh = CGFloat(r.bh) * MM
+        ctx.saveGState()
+        ctx.concatenate(bt)
+        let pos = dstr(st["stamp_pos"], "tl")
+        if pos == "diag" && !txt.isEmpty {
+            let size = max(18, min(W, Hh) * 0.11)
+            let tw = textWidth(lines[0], size: size, bold: true)
+            ctx.saveGState()
+            ctx.translateBy(x: W / 2, y: Hh / 2)
+            ctx.rotate(by: atan2(Hh, W))
+            drawText(ctx, lines[0], at: CGPoint(x: -tw / 2, y: -size * 0.35), size: size, bold: true,
+                     color: NSColor(calibratedWhite: 0, alpha: 0.18))
+            ctx.restoreGState()
+            lines.removeFirst()
+        }
+        if !lines.isEmpty {
+            let fs: CGFloat = max(7, min(11, min(W, Hh) / 60))
+            let pad: CGFloat = 4, lh = fs * 1.35
+            let bw = (lines.map { textWidth($0, size: fs, bold: true) }.max() ?? 0) + pad * 2
+            let bh = CGFloat(lines.count) * lh + pad * 2 - (lh - fs * 1.1)
+            let inset = 8 * MM
+            let x = (pos == "tr" || pos == "br") ? W - inset - bw : inset
+            let y = (pos == "bl" || pos == "br") ? inset : Hh - inset - bh
+            let box = CGRect(x: x, y: y, width: bw, height: bh)
+            ctx.setFillColor(NSColor.white.cgColor); ctx.fill(box)
+            ctx.setStrokeColor(NSColor.black.cgColor); ctx.setLineWidth(0.8); ctx.stroke(box)
+            for (i, l) in lines.enumerated() {
+                drawText(ctx, l, at: CGPoint(x: x + pad, y: y + bh - pad - fs * 1.05 - CGFloat(i) * lh), size: fs, bold: i == 0)
+            }
+        }
+        ctx.restoreGState()
     }
 
     static func build(_ sheets: [Sheet], refs: [String: Ref], st: [String: Any], to url: URL, label: String) throws {
@@ -357,6 +472,8 @@ enum Composer {
         }
         let g = dnum(st["gap"], 6)
         let m = dnum(st["margin"], 5)
+        let df = DateFormatter(); df.dateFormat = "dd/MM/yyyy HH:mm"
+        let stampDate = "STAMPATA IL " + df.string(from: Date())
         for sh in sheets {
             let W = CGFloat(sh.across) * MM, H = CGFloat(sh.length) * MM
             var mb = CGRect(x: 0, y: 0, width: W, height: H)
@@ -371,6 +488,7 @@ enum Composer {
                 ctx.clip(to: page.bounds(for: .cropBox))
                 ctx.drawPDFPage(cg)
                 ctx.restoreGState()
+                if dbool(st["stamp"]) { drawStamp(ctx, r, pl, sheetHeight: H, st, date: stampDate) }
                 names.append("\(r.file.name) p.\(r.page + 1)")
                 if dbool(st["cutmarks"]) {
                     let L = CGFloat(min(4.0, dbool(st["nesting"]) ? g / 2 - 0.5 : 4.0)) * MM

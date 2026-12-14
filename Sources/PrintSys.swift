@@ -15,10 +15,10 @@ enum PrintSys {
         } catch {
             return (127, "comando non disponibile: \(path)")
         }
-        let deadline = Date().addingTimeInterval(timeout)
+        // chiude il processo se supera il tempo massimo (es. dns-sd, che non termina da solo)
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if p.isRunning { p.terminate() } }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        while p.isRunning && Date() < deadline { usleep(20_000) }
-        if p.isRunning { p.terminate() }
+        p.waitUntilExit()
         return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
     }
 
@@ -92,16 +92,59 @@ enum PrintSys {
         return run("/usr/bin/cancel", [id]).out
     }
 
-    /// Indirizzo del plotter ricavato dalla coda di stampa (se possibile).
+    private static var hostCache: [String: String] = [:]
+    private static let cacheLock = NSLock()
+
+    /// Indirizzo della stampante ricavato dalla coda di stampa, anche se il Mac la vede via Bonjour (dnssd://).
     static func guessHost(_ printer: String) -> String {
         guard !printer.isEmpty else { return "" }
+        cacheLock.lock(); let cached = hostCache[printer]; cacheLock.unlock()
+        if let c = cached { return c }
         let out = run("/usr/bin/lpstat", ["-v", printer]).out
+        var host = ""
         if !out.contains("dnssd://"),
            let r = out.range(of: "(ipps?|socket|lpd|https?)://([^/:\\s?]+)", options: .regularExpression) {
             let s = String(out[r])
-            if let sep = s.range(of: "://") { return String(s[sep.upperBound...]) }
+            if let sep = s.range(of: "://") { host = String(s[sep.upperBound...]) }
+        } else if let r = out.range(of: "dnssd://[^\\s]+", options: .regularExpression) {
+            // dnssd://Nome%20Stampante._ipp._tcp.local./?uuid=...  ->  chiede a Bonjour il nome di rete
+            let uri = String(out[r]).dropFirst("dnssd://".count)
+            let enc = uri.components(separatedBy: "._").first ?? ""
+            let name = enc.removingPercentEncoding ?? enc
+            let type = uri.contains("._ipps._tcp") ? "_ipps._tcp" : "_ipp._tcp"
+            if !name.isEmpty {
+                let res = run("/usr/bin/dns-sd", ["-L", name, type, "local"], timeout: 2.5).out
+                if let m = res.range(of: "reached at [^ :]+", options: .regularExpression) {
+                    host = String(res[m].dropFirst("reached at ".count))
+                    if host.hasSuffix(".") { host.removeLast() }
+                }
+            }
         }
-        return ""
+        if !host.isEmpty { cacheLock.lock(); hostCache[printer] = host; cacheLock.unlock() }
+        return host
+    }
+
+    /// Opzioni del driver (lpoptions -l): chiave, nome, valori e valore predefinito.
+    static func driverOptions(_ printer: String) -> [[String: Any]] {
+        guard !printer.isEmpty else { return [] }
+        let skip: Set<String> = ["PageSize", "PageRegion", "ImageableArea", "PaperDimension", "media", "orientation-requested"]
+        var out: [[String: Any]] = []
+        for line in run("/usr/bin/lpoptions", ["-p", printer, "-l"]).out.split(separator: "\n") {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let head = line[..<colon]
+            let parts = head.split(separator: "/", maxSplits: 1).map(String.init)
+            guard let key = parts.first, !key.isEmpty, !skip.contains(key) else { continue }
+            var def = ""
+            var vals: [String] = []
+            for v in line[line.index(after: colon)...].split(separator: " ") {
+                var s = String(v)
+                if s.hasPrefix("*") { s.removeFirst(); def = s }
+                if !s.isEmpty { vals.append(s) }
+            }
+            guard vals.count > 1 else { continue }
+            out.append(["key": key, "label": parts.count > 1 ? parts[1] : key, "values": vals, "def": def])
+        }
+        return out
     }
 
     static func lpArgs(_ st: [String: Any], pdf: URL, across: Double, length: Double, copies: Int, paper: String = "") -> [String] {
@@ -118,6 +161,14 @@ enum PrintSys {
                  "-t", pdf.deletingPathExtension().lastPathComponent]
         let q = dstr(st["quality"])
         if !q.isEmpty { a += ["-o", "print-quality=" + q] }
+        // opzioni del driver scelte per questa stampante (tipo di carta, alimentazione, taglio…)
+        for (k, v) in ((st["driver"] as? [String: Any]) ?? [:]).sorted(by: { $0.key < $1.key }) {
+            let s = dstr(v)
+            if !s.isEmpty && k.range(of: "^[A-Za-z0-9_.\\-]+$", options: .regularExpression) != nil { a += ["-o", "\(k)=\(s)"] }
+        }
+        let sides = dstr(st["sides"])
+        if !paper.isEmpty && !sides.isEmpty && sides != "one-sided" { a += ["-o", "sides=" + sides] }
+        if copies > 1 && !paper.isEmpty { a += ["-o", "collate=true"] }
         for opt in dstr(st["extra"]).split(separator: " ") where !opt.isEmpty { a += ["-o", String(opt)] }
         return a + [pdf.path]
     }
