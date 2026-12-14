@@ -1,4 +1,5 @@
 import Cocoa
+import Quartz
 
 /// Dati dell'app: impostazioni, registro, file caricati. Le richieste arrivano dall'interfaccia (ui.html).
 final class Api {
@@ -189,21 +190,46 @@ final class Api {
             guard url.pathExtension.lowercased() == "pdf" else { return ["error": "\(url.lastPathComponent): non è un PDF"] }
             guard let f = LoadedPDF(url: url) else { return ["error": "\(url.lastPathComponent): PDF non leggibile"] }
             files[f.id] = f
-            return ["id": f.id, "name": f.name, "pages": f.pages.map { [$0.w, $0.h, $0.fmt] as [Any] }]
+            return ["id": f.id, "name": f.name, "path": url.path, "pages": f.pages.map { [$0.w, $0.h, $0.fmt] as [Any] },
+                    "checks": Checks.check(f)]
         }
     }
 
-    func thumbnail(id: String, page: Int) -> Data? {
+    func thumbnail(id: String, page: Int, size: CGFloat = 360) -> Data? {
         return pdfQueue.sync {
             guard let f = files[id] else { return nil }
-            return Thumbs.png(f, page: page - 1)
+            return Thumbs.png(f, page: page - 1, size: size)
         }
+    }
+
+    // MARK: HP-GL/2 e altri file da mandare così come sono al plotter
+
+    static let rawExtensions: Set<String> = ["plt", "hpgl", "hpg", "hgl", "hp2", "prn"]
+    private(set) var rawFiles: [String: URL] = [:]
+
+    func addRaw(_ url: URL) -> [String: Any] {
+        let id = "raw" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(9)).lowercased()
+        rawFiles[id] = url
+        let size = ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0
+        return ["id": id, "name": url.lastPathComponent, "size": size]
+    }
+
+    func printRaw(_ id: String, printer: String, copies: Int) throws -> [String: Any] {
+        guard let u = rawFiles[id] else { throw LayoutError(message: "file non più disponibile") }
+        guard !printer.isEmpty else { throw LayoutError(message: "scegli la stampante") }
+        let r = PrintSys.run("/usr/bin/lp", ["-d", printer, "-n", String(max(1, copies)), "-o", "raw", "-t", u.lastPathComponent, u.path])
+        var ids: [String] = []
+        if let m = r.out.range(of: "request id is ([^ ]+)", options: .regularExpression) {
+            ids.append(String(r.out[m].dropFirst("request id is ".count)))
+        }
+        return ["log": (r.code == 0 ? "OK      " : "ERRORE  ") + u.lastPathComponent + " (HP-GL/2 diretto) — " + r.out,
+                "ids": ids, "sheets": 1, "failed": r.code == 0 ? 0 : 1, "printer": printer, "ok": r.code == 0]
     }
 
     private func refs(_ items: [[String: Any]], _ st: [String: Any]) throws -> ([String: Ref], [Piece]) {
         let fogli = dstr(st["ptype"]) == "fogli"
         var refs: [String: Ref] = [:], pieces: [Piece] = []
-        for it in items {
+        for (n, it) in items.enumerated() {
             guard let f = files[dstr(it["file"])] else { throw LayoutError(message: "file non più disponibile: ricaricalo") }
             let idx = Int(dnum(it["page"], 1)) - 1
             guard idx >= 0 && idx < f.pages.count else { continue }
@@ -211,7 +237,21 @@ final class Api {
             let scale = dstr(it["scale"], "100")
             let urot = ((Int(dnum(it["rot"])) % 360) + 360) % 360
             let mh = dbool(it["mh"]), mv = dbool(it["mv"])
-            var e = Layout.effective(pg.w, pg.h, scale: scale, urot: urot)
+            // porzione da stampare (mm dalla pagina, origine in alto a sinistra)
+            var crop: CGRect? = nil
+            var cw = pg.w, ch = pg.h
+            if let c = it["crop"] as? [Any], c.count == 4 {
+                let r = CGRect(x: dnum(c[0]), y: dnum(c[1]), width: dnum(c[2]), height: dnum(c[3]))
+                    .intersection(CGRect(x: 0, y: 0, width: pg.w, height: pg.h))
+                if r.width > 1 && r.height > 1 { crop = r; cw = Double(r.width); ch = Double(r.height) }
+            }
+            var dets: [Detail] = []
+            for d in (it["details"] as? [[String: Any]]) ?? [] {
+                let dd = Detail(cx: dnum(d["cx"]), cy: dnum(d["cy"]), r: dnum(d["r"]), k: max(1, dnum(d["k"], 2)),
+                                tx: dnum(d["tx"]), ty: dnum(d["ty"]))
+                if dd.r > 0.5 { dets.append(dd) }
+            }
+            var e = Layout.effective(cw, ch, scale: scale, urot: urot)
             let nup = Int(dnum(st["nup"], 1))
             if fogli && nup > 1 {   // più pagine per foglio: ogni pagina ridotta alla sua casella
                 let paper = dstr(st["paper"], "auto")
@@ -223,13 +263,64 @@ final class Api {
                 let k = Layout.sheetPaper(e.bw, e.bh, paper: dstr(st["paper"], "auto"), margin: dnum(st["sheet_margin"], 5)).s
                 if k < 1 { e = (e.bw * k, e.bh * k, e.s * k, e.ox * k, e.oy * k) }
             }
-            let key = "\(f.id):\(idx):\(scale):\(urot):\(mh ? 1 : 0)\(mv ? 1 : 0)"
-            refs[key] = Ref(file: f, page: idx, w: pg.w, h: pg.h, fmt: pg.fmt, urot: urot, mh: mh, mv: mv,
-                            bw: e.bw, bh: e.bh, s: e.s, ox: e.ox, oy: e.oy, scale: scale)
+            var key = "\(f.id):\(idx):\(scale):\(urot):\(mh ? 1 : 0)\(mv ? 1 : 0)"
+            if let c = crop { key += String(format: ":c%.1f,%.1f,%.1f,%.1f", c.minX, c.minY, c.width, c.height) }
+            if !dets.isEmpty { key += ":d" + dets.map { String(format: "%.1f,%.1f,%.1f,%.2f,%.1f,%.1f", $0.cx, $0.cy, $0.r, $0.k, $0.tx, $0.ty) }.joined(separator: ";") }
+            if dbool(it["fold"]) { key += ":f" }
+            key += ":n\(n)"
+            refs[key] = Ref(file: f, page: idx, w: cw, h: ch, fmt: crop == nil ? pg.fmt : "porzione", urot: urot, mh: mh, mv: mv,
+                            bw: e.bw, bh: e.bh, s: e.s, ox: e.ox, oy: e.oy, scale: scale, pw: pg.w, ph: pg.h,
+                            crop: crop, details: dets, fold: dbool(it["fold"]), number: "TAV. \(n + 1)/\(items.count)")
             pieces.append(Piece(ref: key, bw: e.bw, bh: e.bh, copies: max(1, Int(dnum(it["copies"], 1))),
                                 name: "\(f.name) p.\(idx + 1)"))
         }
         return (refs, pieces)
+    }
+
+    /// Divide le tavole per stampante: scelta sulla tavola, instradamento automatico per formato, oppure quella generale.
+    func splitByPrinter(_ data: [String: Any]) -> [(String, [[String: Any]])] {
+        let s = settings()
+        let given = (data["settings"] as? [String: Any]) ?? [:]
+        let main = dstr(given["printer"] ?? s["printer"])
+        let route = dbool(given["route"] ?? s["route"])
+        let rbig = dstr(s["route_big"]), ra3 = dstr(s["route_a3"]), ra4 = dstr(s["route_a4"])
+        var order: [String] = [], groups: [String: [[String: Any]]] = [:]
+        for it in (data["items"] as? [[String: Any]]) ?? [] {
+            var p = dstr(it["printer"])
+            if p.isEmpty && route {
+                let sz: (Double, Double)? = pdfQueue.sync {
+                    guard let f = self.files[dstr(it["file"])] else { return nil }
+                    let idx = Int(dnum(it["page"], 1)) - 1
+                    guard idx >= 0 && idx < f.pages.count else { return nil }
+                    var w = f.pages[idx].w, h = f.pages[idx].h
+                    if let c = it["crop"] as? [Any], c.count == 4 { w = dnum(c[2]); h = dnum(c[3]) }
+                    let e = Layout.effective(w, h, scale: dstr(it["scale"], "100"), urot: Int(dnum(it["rot"])))
+                    return (e.bw, e.bh)
+                }
+                if let (bw, bh) = sz {
+                    let a = min(bw, bh), b = max(bw, bh)
+                    if a <= 213 && b <= 300 && !ra4.isEmpty { p = ra4 }
+                    else if a <= 300 && b <= 423 && !ra3.isEmpty { p = ra3 }
+                    else if !rbig.isEmpty { p = rbig }
+                }
+            }
+            if p.isEmpty { p = main }
+            if groups[p] == nil { order.append(p); groups[p] = [] }
+            groups[p]!.append(it)
+        }
+        if order.isEmpty { return [(main, [])] }
+        return order.map { ($0, groups[$0]!) }
+    }
+
+    func mergeSummary(_ s: [[String: Any]]) -> [String: Any] {
+        if s.count == 1 { return s[0] }
+        var metri = 0.0, mqc = 0.0, mqt = 0.0, costo = 0.0, fogli = 0
+        for x in s {
+            metri += dnum(x["metri"]); mqc += dnum(x["mq_carta"]); mqt += dnum(x["mq_tavole"]); costo += dnum(x["costo"])
+            fogli += Int(dnum(x["fogli"]))
+        }
+        return ["ptype": "misto", "metri": r2(metri), "fogli": fogli, "mq_carta": r2(mqc), "mq_tavole": r2(mqt),
+                "resa": mqc > 0 ? Int((100 * mqt / mqc).rounded()) : 0, "costo": r2(costo), "stampanti": s.count]
     }
 
     private func summary(_ sheets: [Sheet], _ refs: [String: Ref], _ st: [String: Any]) -> [String: Any] {
@@ -302,24 +393,37 @@ final class Api {
             return saveSettings(["presets": pr])
 
         case "/api/layout":
-            let st = merged(data)
-            return try pdfQueue.sync { () -> [String: Any] in
-                let (refs, pieces) = try self.refs((data["items"] as? [[String: Any]]) ?? [], st)
-                let sheets = try Layout.layout(pieces, st)
-                let out: [[String: Any]] = sheets.map { sh in
-                    ["across": sh.across, "length": sh.length, "copies": sh.copies, "paper": sh.paper,
-                     "color": self.sheetColor(sh, refs, st),
-                     "places": sh.places.map { p -> [String: Any] in
-                        let r = refs[p.ref]!
-                        var o: [String: Any] = ["x": p.x, "y": p.y, "w": p.w, "h": p.h, "rot": p.rot, "file": r.file.id,
-                                "page": r.page + 1, "name": r.file.name, "fmt": r.fmt, "urot": r.urot, "mh": r.mh, "mv": r.mv,
-                                "tile": p.tile]
-                        if let c = p.clip { o["clip"] = [c.minX, c.minY, c.width, c.height] }
-                        return o
-                     }]
+            var allSheets: [[String: Any]] = [], sums: [[String: Any]] = []
+            for (pr, its) in splitByPrinter(data) {
+                var d = data
+                var sts = (data["settings"] as? [String: Any]) ?? [:]
+                sts["printer"] = pr
+                d["settings"] = sts
+                d["items"] = its
+                let st = merged(d)
+                let part: ([[String: Any]], [String: Any]) = try pdfQueue.sync {
+                    let (refs, pieces) = try self.refs(its, st)
+                    let sheets = try Layout.layout(pieces, st)
+                    let out: [[String: Any]] = sheets.map { sh in
+                        ["across": sh.across, "length": sh.length, "copies": sh.copies, "paper": sh.paper,
+                         "color": self.sheetColor(sh, refs, st), "printer": pr, "ptype": dstr(st["ptype"]),
+                         "places": sh.places.map { p -> [String: Any] in
+                            let r = refs[p.ref]!
+                            var o: [String: Any] = ["x": p.x, "y": p.y, "w": p.w, "h": p.h, "rot": p.rot, "file": r.file.id,
+                                    "page": r.page + 1, "name": r.file.name, "fmt": r.fmt, "urot": r.urot, "mh": r.mh, "mv": r.mv,
+                                    "tile": p.tile, "ref": p.ref]
+                            if let c = p.clip { o["clip"] = [c.minX, c.minY, c.width, c.height] }
+                            if let c = r.crop { o["crop"] = [c.minX, c.minY, c.width, c.height]; o["pw"] = r.pw; o["ph"] = r.ph }
+                            return o
+                         }]
+                    }
+                    return (out, self.summary(sheets, refs, st))
                 }
-                return ["sheets": out, "summary": self.summary(sheets, refs, st)]
+                allSheets += part.0
+                var sm = part.1; sm["printer"] = pr
+                sums.append(sm)
             }
+            return ["sheets": allSheets, "summary": mergeSummary(sums), "groups": sums.count]
 
         case "/api/print", "/api/export":
             return try job(data, export: path == "/api/export")
@@ -357,6 +461,9 @@ final class Api {
 
         case "/api/archive":
             return archiveList()
+
+        case "/api/rawprint":
+            return try printRaw(dstr(data["id"]), printer: dstr(data["printer"]), copies: Int(dnum(data["copies"], 1)))
 
         case "/api/reprint":
             return try reprint(dstr(data["id"]), printer: dstr(data["printer"]))
@@ -413,8 +520,49 @@ final class Api {
     }
 
     /// Stampa o esporta. Per l'esportazione restituisce il percorso del PDF da salvare.
+    /// Stampa o esporta, divisa per stampante (una tavola può andare al plotter, un'altra alla Epson…).
     func job(_ data: [String: Any], export: Bool,
              progress: ((Int, Int, String) -> Void)? = nil) throws -> [String: Any] {
+        let groups = splitByPrinter(data)
+        var results: [[String: Any]] = []
+        for (gi, (pr, its)) in groups.enumerated() {
+            var d = data
+            var sts = (data["settings"] as? [String: Any]) ?? [:]
+            sts["printer"] = pr
+            d["settings"] = sts
+            d["items"] = its
+            let pg: ((Int, Int, String) -> Void)? = progress.map { p in
+                { i, n, m in p(gi * 100 + i * 100 / max(1, n), groups.count * 100, groups.count > 1 ? "\(pr): \(m)" : m) }
+            }
+            results.append(try jobOne(d, export: export, progress: pg))
+        }
+        if results.count == 1 { return results[0] }
+        if export {
+            // un solo PDF con tutti i fogli
+            let out = PDFDocument()
+            for r in results {
+                if let doc = PDFDocument(url: URL(fileURLWithPath: dstr(r["path"]))) {
+                    for i in 0..<doc.pageCount { if let p = doc.page(at: i) { out.insert(p, at: out.pageCount) } }
+                }
+            }
+            let url = outDir.appendingPathComponent("stampa_\(stamp())_tutte.pdf")
+            out.write(to: url)
+            return ["path": url.path, "name": url.lastPathComponent, "n": out.pageCount]
+        }
+        var ids: [String] = [], logs: [String] = [], jobs: [[String: Any]] = [], sheets = 0, failed = 0, ok = true
+        for r in results {
+            ids += (r["ids"] as? [String]) ?? []
+            logs.append("== " + dstr(r["printer"]) + " ==\n" + dstr(r["log"]))
+            jobs.append(["printer": dstr(r["printer"]), "ids": (r["ids"] as? [String]) ?? []])
+            sheets += Int(dnum(r["sheets"])); failed += Int(dnum(r["failed"])); ok = ok && dbool(r["ok"])
+        }
+        return ["log": logs.joined(separator: "\n\n"), "ids": ids, "jobs": jobs, "sheets": sheets, "failed": failed,
+                "ok": ok, "printer": groups.map { $0.0 }.joined(separator: ", "),
+                "summary": mergeSummary(results.map { ($0["summary"] as? [String: Any]) ?? [:] })]
+    }
+
+    func jobOne(_ data: [String: Any], export: Bool,
+                progress: ((Int, Int, String) -> Void)? = nil) throws -> [String: Any] {
         let st = merged(data)
         let commessa = dstr(data["commessa"]).trimmingCharacters(in: .whitespaces)
         let now = Date()

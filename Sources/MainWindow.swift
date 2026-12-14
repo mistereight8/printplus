@@ -58,7 +58,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true
         p.canChooseDirectories = false
-        p.allowedFileTypes = ["pdf"] + Array(ImageSheet.extensions)
+        p.allowedFileTypes = ["pdf", "printplus"] + Array(ImageSheet.extensions) + Array(Api.rawExtensions)
         p.message = "Scegli le tavole PDF o le immagini da stampare"
         p.beginSheetModal(for: window!) { r in
             if r == .OK { self.add(p.urls) }
@@ -128,7 +128,12 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
 
     func add(_ urls: [URL]) {
         let imgs = urls.filter { ImageSheet.isImage($0) }
-        let pdfs = urls.filter { !ImageSheet.isImage($0) }
+        let raws = urls.filter { Api.rawExtensions.contains($0.pathExtension.lowercased()) }
+        let projects = urls.filter { $0.pathExtension.lowercased() == "printplus" }
+        let pdfs = urls.filter { !ImageSheet.isImage($0) && !Api.rawExtensions.contains($0.pathExtension.lowercased())
+            && $0.pathExtension.lowercased() != "printplus" }
+        for u in raws { js("window.__raw(\(Bridge.json(Api.shared.addRaw(u))))") }
+        for u in projects { openProject(u) }
         if !imgs.isEmpty {
             let token = UUID().uuidString
             imageBatches[token] = imgs
@@ -212,6 +217,17 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
                 DispatchQueue.main.async { self.reply(id, res) }
             }
             return
+        case "/api/project_save":
+            saveProject(id, data); return
+        case "/api/project_open":
+            let p = NSOpenPanel()
+            p.allowedFileTypes = ["printplus"]
+            p.message = "Apri un progetto di stampa Print+"
+            p.beginSheetModal(for: window!) { r in
+                if r == .OK, let u = p.url { self.openProject(u) }
+                self.reply(id, ["ok": true])
+            }
+            return
         case "/api/close":
             window?.performClose(nil); reply(id, ["ok": true]); return
         default: break
@@ -237,6 +253,57 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
                 return
             }
             DispatchQueue.main.async { self.reply(id, res) }
+        }
+    }
+
+    // MARK: Progetto di stampa (.printplus): tavole, file, impostazioni, commessa
+
+    private func saveProject(_ id: Int, _ data: [String: Any]) {
+        guard let w = window else { return }
+        let p = NSSavePanel()
+        let c = dstr(data["commessa"]).trimmingCharacters(in: .whitespaces)
+        p.nameFieldStringValue = (c.isEmpty ? "Stampa" : c) + ".printplus"
+        p.allowedFileTypes = ["printplus"]
+        p.beginSheetModal(for: w) { r in
+            guard r == .OK, let dest = p.url else { self.reply(id, ["saved": ""]); return }
+            var proj = data
+            var paths: [String: String] = [:]
+            for it in (data["items"] as? [[String: Any]]) ?? [] {
+                let fid = dstr(it["file"])
+                if let f = Api.shared.files[fid] { paths[fid] = f.url.path }
+            }
+            proj["paths"] = paths
+            proj["version"] = 1
+            if let d = try? JSONSerialization.data(withJSONObject: proj, options: [.prettyPrinted]) {
+                do { try d.write(to: dest); self.reply(id, ["saved": dest.path]) }
+                catch { self.reply(id, ["error": "salvataggio non riuscito: \(error.localizedDescription)"]) }
+            }
+        }
+    }
+
+    func openProject(_ url: URL) {
+        show()
+        work.async {
+            guard let d = try? Data(contentsOf: url), var o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
+                DispatchQueue.main.async { self.js("window.__project({error:'Progetto non leggibile'})") }
+                return
+            }
+            var map: [String: [String: Any]] = [:], missing: [String] = []
+            for (old, path) in (o["paths"] as? [String: String]) ?? [:] {
+                let r = Api.shared.addFile(URL(fileURLWithPath: path))
+                if r["id"] != nil { map[old] = r } else { missing.append((path as NSString).lastPathComponent) }
+            }
+            var items: [[String: Any]] = []
+            for var it in (o["items"] as? [[String: Any]]) ?? [] {
+                guard let r = map[dstr(it["file"])] else { continue }
+                it["file"] = r["id"]
+                items.append(it)
+            }
+            o["items"] = items
+            o["files"] = Array(map.values)
+            o["missing"] = missing
+            o["name"] = url.deletingPathExtension().lastPathComponent
+            DispatchQueue.main.async { self.js("window.__project(\(Bridge.json(o)))") }
         }
     }
 
@@ -300,6 +367,11 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
             return
         }
         let parts = path.split(separator: "/").map(String.init)   // thumb, <id>, <n>.png
+        if parts.count == 4, parts[0] == "page", let n = Int(parts[2]),
+           let sz = Int(parts[3].replacingOccurrences(of: ".png", with: "")) {
+            work.async { send(Api.shared.thumbnail(id: parts[1], page: n, size: CGFloat(min(6000, max(200, sz)))), "image/png") }
+            return
+        }
         if parts.count == 3, parts[0] == "thumb", let n = Int(parts[2].replacingOccurrences(of: ".png", with: "")) {
             work.async { send(Api.shared.thumbnail(id: parts[1], page: n), "image/png") }
             return

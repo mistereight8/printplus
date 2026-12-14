@@ -47,6 +47,7 @@ enum ImageSheet {
 
     static func build(_ urls: [URL], _ o: Options, to out: URL) throws -> Int {
         if o.template == "presentazione" || o.template == "cartiglio" { return try buildTemplate(urls, o, to: out) }
+        if o.template == "reale" { return try buildReal(urls, to: out) }
         guard let f = Formats.size(o.format) else { throw LayoutError(message: "formato non valido") }
         let imgs: [(URL, CGImage)] = urls.compactMap { u in load(u).map { (u, $0) } }
         guard !imgs.isEmpty else { throw LayoutError(message: "nessuna immagine leggibile") }
@@ -107,6 +108,31 @@ enum ImageSheet {
         }
         ctx.closePDF()
         return pages
+    }
+
+    /// Dimensione reale: ogni immagine su una pagina grande quanto lei, secondo i DPI salvati nel file (TIFF, JPEG…).
+    static func buildReal(_ urls: [URL], to out: URL) throws -> Int {
+        var box = CGRect(x: 0, y: 0, width: 100, height: 100)
+        guard let ctx = CGContext(out as CFURL, mediaBox: &box, nil) else { throw LayoutError(message: "impossibile creare il PDF") }
+        var n = 0
+        for u in urls {
+            guard let img = NSImage(contentsOf: u), let rep = img.representations.first else { continue }
+            var r = NSRect(origin: .zero, size: img.size)
+            guard let cg = img.cgImage(forProposedRect: &r, context: nil, hints: nil) else { continue }
+            // dimensione in punti = pixel / dpi * 72 (se il file non indica i DPI, macOS usa 72)
+            var size = rep.size
+            if size.width < 1 || size.height < 1 { size = NSSize(width: rep.pixelsWide, height: rep.pixelsHigh) }
+            var mb = CGRect(origin: .zero, size: size)
+            let info = [kCGPDFContextMediaBox as String: NSData(bytes: &mb, length: MemoryLayout<CGRect>.size)]
+            ctx.beginPDFPage(info as CFDictionary)
+            ctx.interpolationQuality = .high
+            ctx.draw(cg, in: mb)
+            ctx.endPDFPage()
+            n += 1
+        }
+        ctx.closePDF()
+        if n == 0 { throw LayoutError(message: "nessuna immagine leggibile") }
+        return n
     }
 
     // MARK: - Modelli di presentazione (stile Hyper+: bianco e nero, filetti sottili, Helvetica Neue)

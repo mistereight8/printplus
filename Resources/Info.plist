@@ -41,8 +41,59 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Print+ legge dal plotter in rete i livelli di inchiostro e lo stato.</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>it.signorottoandpartners.printplus.project</string>
+			<key>UTTypeDescription</key>
+			<string>Progetto di stampa Print+</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>printplus</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Progetto di stampa Print+</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>printplus</string>
+			</array>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>it.signorottoandpartners.printplus.project</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>HP-GL/2</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>plt</string>
+				<string>hpgl</string>
+				<string>hpg</string>
+				<string>hgl</string>
+			</array>
+		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
 			<string>PDF</string>

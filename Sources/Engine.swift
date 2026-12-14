@@ -123,6 +123,17 @@ struct Ref {
     var ox: Double
     var oy: Double
     var scale: String = "100"   // scelta di scala (per il timbro)
+    var pw: Double = 0          // pagina intera "come appare" (mm)
+    var ph: Double = 0
+    var crop: CGRect? = nil     // porzione da stampare (mm dalla pagina, origine in alto a sinistra)
+    var details: [Detail] = []  // dettagli ingranditi a lente
+    var fold: Bool = false      // segni di piega A4
+    var number: String = ""     // numerazione "Tav. 3/12"
+}
+
+/// Dettaglio a lente: cerchio (cx, cy, r) della pagina ingrandito k volte con centro in (tx, ty). Misure in mm dalla pagina.
+struct Detail {
+    var cx: Double, cy: Double, r: Double, k: Double, tx: Double, ty: Double
 }
 
 struct LayoutError: Error { let message: String }
@@ -133,6 +144,10 @@ enum Layout {
         -> (bw: Double, bh: Double, s: Double, ox: Double, oy: Double) {
         var w = w0, h = h0
         if urot % 180 == 90 { swap(&w, &h) }
+        if scale.hasPrefix("cal:") {    // calibrata con due punti: cal:<1:N>:<fattore>
+            let p = scale.split(separator: ":")
+            if p.count == 3, let f = Double(p[2]), f > 0 { return (w * f, h * f, f, 0, 0) }
+        }
         if scale.hasPrefix("arch:") {   // scala architettonica arch:100:200 = da 1:100 a 1:200
             let p = scale.split(separator: ":")
             if p.count == 3, let a = Double(p[1]), let b = Double(p[2]), a > 0, b > 0 {
@@ -413,9 +428,18 @@ enum Composer {
         return tr
     }
 
-    static func placeTransform(_ r: Ref, _ pl: Place, sheetHeight H: CGFloat) -> CGAffineTransform? {
-        guard let page = r.file.doc.page(at: r.page) else { return nil }
+    /// Pagina -> spazio della porzione (origine in basso a sinistra della porzione, punti).
+    static func preTransform(_ r: Ref, _ page: PDFPage) -> CGAffineTransform {
         var tr = displayTransform(page)
+        if let c = r.crop {
+            tr = t(tr, translate: -c.minX * MM, -(CGFloat(r.ph) - c.maxY) * MM)
+        }
+        return tr
+    }
+
+    /// Spazio della porzione -> foglio (specchio, rotazione, scala, posizione).
+    static func postTransform(_ r: Ref, _ pl: Place, sheetHeight H: CGFloat) -> CGAffineTransform {
+        var tr = CGAffineTransform.identity
         let w0 = CGFloat(r.w) * MM, h0 = CGFloat(r.h) * MM
         if r.mh { tr = t(t(tr, scale: -1, 1), translate: w0, 0) }
         if r.mv { tr = t(t(tr, scale: 1, -1), translate: 0, h0) }
@@ -431,6 +455,110 @@ enum Composer {
         let X = CGFloat(pl.x) * MM
         let Y = H - CGFloat(pl.y + pl.h) * MM
         return t(tr, translate: X, Y)
+    }
+
+    static func placeTransform(_ r: Ref, _ pl: Place, sheetHeight H: CGFloat) -> CGAffineTransform? {
+        guard let page = r.file.doc.page(at: r.page) else { return nil }
+        return preTransform(r, page).concatenating(postTransform(r, pl, sheetHeight: H))
+    }
+
+    /// Disegna la tavola (porzione, dettagli a lente) nello spazio già trasformato della porzione.
+    static func drawContent(_ ctx: CGContext, _ r: Ref, _ page: PDFPage, _ cg: CGPDFPage) {
+        let W1 = CGFloat(r.w) * MM, H1 = CGFloat(r.h) * MM
+        let pre = preTransform(r, page)
+        ctx.clip(to: CGRect(x: 0, y: 0, width: W1, height: H1))
+        ctx.saveGState()
+        ctx.concatenate(pre)
+        ctx.clip(to: page.bounds(for: .cropBox))
+        ctx.drawPDFPage(cg)
+        ctx.restoreGState()
+        let ox = CGFloat(r.crop?.minX ?? 0), oy = CGFloat(r.crop?.minY ?? 0)
+        for d in r.details {
+            let C = CGPoint(x: (CGFloat(d.cx) - ox) * MM, y: H1 - (CGFloat(d.cy) - oy) * MM)
+            let T = CGPoint(x: (CGFloat(d.tx) - ox) * MM, y: H1 - (CGFloat(d.ty) - oy) * MM)
+            let R = CGFloat(d.r) * MM, RT = R * CGFloat(d.k)
+            // linea di richiamo tra i due cerchi
+            let dx = T.x - C.x, dy = T.y - C.y, L = max(1, hypot(dx, dy))
+            ctx.saveGState()
+            ctx.setStrokeColor(NSColor.black.cgColor); ctx.setLineWidth(0.7)
+            ctx.move(to: CGPoint(x: C.x + dx / L * R, y: C.y + dy / L * R))
+            ctx.addLine(to: CGPoint(x: T.x - dx / L * RT, y: T.y - dy / L * RT))
+            ctx.strokePath()
+            ctx.strokeEllipse(in: CGRect(x: C.x - R, y: C.y - R, width: 2 * R, height: 2 * R))
+            ctx.restoreGState()
+            // ingrandimento
+            ctx.saveGState()
+            let disk = CGRect(x: T.x - RT, y: T.y - RT, width: 2 * RT, height: 2 * RT)
+            ctx.addEllipse(in: disk); ctx.clip()
+            ctx.setFillColor(NSColor.white.cgColor); ctx.fill(disk)
+            ctx.translateBy(x: T.x, y: T.y)
+            ctx.scaleBy(x: CGFloat(d.k), y: CGFloat(d.k))
+            ctx.translateBy(x: -C.x, y: -C.y)
+            ctx.concatenate(pre)
+            ctx.clip(to: page.bounds(for: .cropBox))
+            ctx.drawPDFPage(cg)
+            ctx.restoreGState()
+            ctx.saveGState()
+            ctx.setStrokeColor(NSColor.black.cgColor); ctx.setLineWidth(1.2)
+            ctx.strokeEllipse(in: disk)
+            ctx.restoreGState()
+            var lab = String(format: "DETTAGLIO ×%.0f", d.k)
+            if d.k != d.k.rounded() { lab = String(format: "DETTAGLIO ×%.1f", d.k) }
+            if r.scale.hasPrefix("arch:") || r.scale.hasPrefix("cal:") {
+                let p = r.scale.split(separator: ":")
+                if p.count == 3, let n = Double(p[r.scale.hasPrefix("arch:") ? 2 : 1]) {
+                    lab += String(format: " — SCALA 1:%.0f", n / d.k)
+                }
+            }
+            let fs = max(6, min(10, RT / 10))
+            let tw = textWidth(lab, size: fs, bold: true)
+            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.fill(CGRect(x: T.x - tw / 2 - 2, y: T.y - RT - fs * 1.6, width: tw + 4, height: fs * 1.3))
+            drawText(ctx, lab, at: CGPoint(x: T.x - tw / 2, y: T.y - RT - fs * 1.5), size: fs, bold: true)
+        }
+    }
+
+    /// Linee di piega per ridurre una tavola W×H (mm) in A4 con il cartiglio in basso a destra davanti.
+    /// Verticali: 210 dal bordo destro, poi a fisarmonica ogni 190 (fino a lasciare la banda di rilegatura);
+    /// orizzontali: 297 dal basso, poi ogni 297.
+    static func foldLines(_ W: Double, _ H: Double) -> (v: [Double], h: [Double]) {
+        var v: [Double] = [], h: [Double] = []
+        if W > 215 {
+            var x = W - 210
+            v.append(x)
+            while x - 190 > 20 + 5 { x -= 190; v.append(x) }
+        }
+        if H > 302 {
+            var y = H - 297
+            h.append(y)
+            while y - 297 > 5 { y -= 297; h.append(y) }
+        }
+        return (v, h)
+    }
+
+    /// Segni di piega nei margini della tavola (piccoli trattini fuori dal disegno, dove c'è spazio).
+    static func drawFoldMarks(_ ctx: CGContext, _ r: Ref, _ pl: Place, sheetHeight H: CGFloat) {
+        let f = foldLines(r.bw, r.bh)
+        guard !f.v.isEmpty || !f.h.isEmpty else { return }
+        var bt = CGAffineTransform.identity
+        if pl.rot { bt = t(t(bt, rotate: 90), translate: CGFloat(r.bh) * MM, 0) }
+        bt = t(bt, translate: CGFloat(pl.x) * MM, H - CGFloat(pl.y + pl.h) * MM)
+        let W = CGFloat(r.bw) * MM, Hh = CGFloat(r.bh) * MM, L: CGFloat = 4 * MM
+        ctx.saveGState()
+        ctx.concatenate(bt)
+        ctx.setStrokeColor(NSColor.black.cgColor); ctx.setLineWidth(0.5)
+        for x in f.v {
+            let X = CGFloat(x) * MM
+            ctx.move(to: CGPoint(x: X, y: Hh)); ctx.addLine(to: CGPoint(x: X, y: Hh - L))
+            ctx.move(to: CGPoint(x: X, y: 0)); ctx.addLine(to: CGPoint(x: X, y: L))
+        }
+        for y in f.h {
+            let Y = Hh - CGFloat(y) * MM
+            ctx.move(to: CGPoint(x: 0, y: Y)); ctx.addLine(to: CGPoint(x: L, y: Y))
+            ctx.move(to: CGPoint(x: W, y: Y)); ctx.addLine(to: CGPoint(x: W - L, y: Y))
+        }
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 
     static func drawText(_ ctx: CGContext, _ s: String, at p: CGPoint, size: CGFloat, bold: Bool = false,
@@ -476,6 +604,10 @@ enum Composer {
             let p = r.scale.split(separator: ":")
             if p.count == 3 { return "SCALA 1:\(p[2])  (disegno 1:\(p[1]))" }
         }
+        if r.scale.hasPrefix("cal:") {
+            let p = r.scale.split(separator: ":")
+            if p.count == 3 { return "SCALA 1:\(p[1]) (calibrata)" }
+        }
         if abs(r.s - 1) < 0.001 { return "STAMPA AL 100%" }
         return String(format: "RIDOTTA AL %.0f%% — NON IN SCALA", r.s * 100)
     }
@@ -483,11 +615,16 @@ enum Composer {
     /// Timbro facoltativo sulla tavola: testo, data, scala. Disegnato nel verso di lettura della tavola.
     static func drawStamp(_ ctx: CGContext, _ r: Ref, _ pl: Place, sheetHeight H: CGFloat, _ st: [String: Any], date: String) {
         var lines: [String] = []
-        let txt = dstr(st["stamp_text"]).trimmingCharacters(in: .whitespaces)
+        var txt = dstr(st["stamp_text"]).trimmingCharacters(in: .whitespaces)
+        if txt == "custom" { txt = dstr(st["stamp_custom"]).trimmingCharacters(in: .whitespaces) }
         if !txt.isEmpty { lines.append(txt.uppercased()) }
+        let rev = dstr(st["stamp_rev"]).trimmingCharacters(in: .whitespaces)
+        if !rev.isEmpty { lines.append(rev.uppercased().hasPrefix("REV") ? rev.uppercased() : "REV. " + rev.uppercased()) }
+        if dbool(st["stamp_num"]) && !r.number.isEmpty { lines.append(r.number) }
         if dbool(st["stamp_date"]) { lines.append(date) }
         if dbool(st["stamp_scale"]) { lines.append(scaleText(r)) }
-        guard !lines.isEmpty else { return }
+        let logo: CGImage? = dbool(st["stamp_logo"]) ? ImageSheet.logoImage(dstr(st["logo"], "Logo-signorotto")) : nil
+        guard !lines.isEmpty || logo != nil else { return }
         var bt = CGAffineTransform.identity
         if pl.rot { bt = t(t(bt, rotate: 90), translate: CGFloat(r.bh) * MM, 0) }
         bt = t(bt, translate: CGFloat(pl.x) * MM, H - CGFloat(pl.y + pl.h) * MM)
@@ -506,19 +643,26 @@ enum Composer {
             ctx.restoreGState()
             lines.removeFirst()
         }
-        if !lines.isEmpty {
+        if !lines.isEmpty || logo != nil {
             let fs: CGFloat = max(7, min(11, min(W, Hh) / 60))
             let pad: CGFloat = 4, lh = fs * 1.35
-            let bw = (lines.map { textWidth($0, size: fs, bold: true) }.max() ?? 0) + pad * 2
-            let bh = CGFloat(lines.count) * lh + pad * 2 - (lh - fs * 1.1)
+            let logoH: CGFloat = logo != nil ? fs * 1.5 : 0
+            let logoW: CGFloat = logo.map { logoH * CGFloat($0.width) / CGFloat(max(1, $0.height)) } ?? 0
+            let bw = max(lines.map { textWidth($0, size: fs, bold: true) }.max() ?? 0, logoW) + pad * 2
+            let bh = CGFloat(lines.count) * lh + pad * 2 - (lines.isEmpty ? 0 : (lh - fs * 1.1)) + (logo != nil ? logoH + (lines.isEmpty ? 0 : pad) : 0)
             let inset = 8 * MM
             let x = (pos == "tr" || pos == "br") ? W - inset - bw : inset
             let y = (pos == "bl" || pos == "br") ? inset : Hh - inset - bh
             let box = CGRect(x: x, y: y, width: bw, height: bh)
             ctx.setFillColor(NSColor.white.cgColor); ctx.fill(box)
             ctx.setStrokeColor(NSColor.black.cgColor); ctx.setLineWidth(0.8); ctx.stroke(box)
+            var top = y + bh - pad
+            if let l = logo {
+                ctx.draw(l, in: CGRect(x: x + pad, y: top - logoH, width: logoW, height: logoH))
+                top -= logoH + pad
+            }
             for (i, l) in lines.enumerated() {
-                drawText(ctx, l, at: CGPoint(x: x + pad, y: y + bh - pad - fs * 1.05 - CGFloat(i) * lh), size: fs, bold: i == 0)
+                drawText(ctx, l, at: CGPoint(x: x + pad, y: top - fs * 1.05 - CGFloat(i) * lh), size: fs, bold: i == 0)
             }
         }
         ctx.restoreGState()
@@ -540,16 +684,15 @@ enum Composer {
             ctx.beginPDFPage(info as CFDictionary)
             var names: [String] = []
             for pl in sh.places {
-                guard let r = refs[pl.ref], let page = r.file.doc.page(at: r.page), let cg = page.pageRef,
-                      let tr = placeTransform(r, pl, sheetHeight: H) else { continue }
+                guard let r = refs[pl.ref], let page = r.file.doc.page(at: r.page), let cg = page.pageRef else { continue }
                 ctx.saveGState()
                 if let c = pl.clip {
                     ctx.clip(to: CGRect(x: c.minX * MM, y: H - c.maxY * MM, width: c.width * MM, height: c.height * MM))
                 }
-                ctx.concatenate(tr)
-                ctx.clip(to: page.bounds(for: .cropBox))
-                ctx.drawPDFPage(cg)
+                ctx.concatenate(postTransform(r, pl, sheetHeight: H))
+                drawContent(ctx, r, page, cg)
                 ctx.restoreGState()
+                if (r.fold || dbool(st["foldmarks"])) && pl.tile.isEmpty { drawFoldMarks(ctx, r, pl, sheetHeight: H) }
                 if let c = pl.clip, !pl.tile.isEmpty {
                     drawTileMarks(ctx, c, pl, H, r, ov: dnum(st["overlap"], 10))
                     names.append("\(r.file.name) p.\(r.page + 1) \(pl.tile)")

@@ -52,6 +52,7 @@ enum SelfTest {
         guard let id = r["id"] as? String else { print("ERRORE caricamento: \(r)"); return 1 }
         var fails = 0
         print("Pagine lette:", r["pages"] ?? "")
+        print("Controllo PDF:", r["checks"] ?? "")
         if let f = api.files[id] {
             let cols: [Bool] = api.pdfQueue.sync { (0..<f.pages.count).map { api.pageIsColor(f, $0) } }
             print("Colore per pagina:", cols, cols == [true, true, false, true, true] ? "OK" : "ERRATO")
@@ -78,6 +79,12 @@ enum SelfTest {
              items([1: ["scale": "arch:100:200"], 5: ["scale": "fit:A2"]])),
             ("11_fogli_piastrella_A3", ["ptype": "fogli", "paper": "A3", "tile": true, "overlap": 10], items()),
             ("12_rotolo_colore_auto", ["nesting": true, "color": "auto"], items()),
+            ("15_porzione_dettaglio_calibrata", ["nesting": false, "orient": "pdf", "stamp": true, "stamp_text": "custom",
+                                                 "stamp_custom": "Prova localizzata", "stamp_rev": "B", "stamp_num": true,
+                                                 "stamp_scale": true, "stamp_logo": true, "stamp_pos": "tr", "foldmarks": true],
+             [["file": id, "page": 5, "copies": 1, "scale": "cal:50:0.5", "rot": 0,
+               "details": [["cx": 300, "cy": 400, "r": 60, "k": 3, "tx": 900, "ty": 300]]],
+              ["file": id, "page": 1, "copies": 1, "scale": "100", "rot": 0, "crop": [20, 20, 400, 250]]]),
             ("04_rotazioni_specchi", ["nesting": false, "orient": "pdf"],
              items([1: ["rot": 90], 2: ["mh": true], 3: ["mv": true], 4: ["rot": 180, "mh": true], 5: ["scale": "fit:A3"]])),
         ]
