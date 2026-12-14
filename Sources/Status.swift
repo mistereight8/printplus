@@ -64,7 +64,7 @@ final class StatusController: NSObject, NSMenuDelegate, NSWindowDelegate, NSDrag
     private func pdfs(_ s: NSDraggingInfo) -> [URL] {
         let urls = s.draggingPasteboard.readObjects(forClasses: [NSURL.self],
                                                     options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        return urls.filter { $0.pathExtension.lowercased() == "pdf" }
+        return urls.filter { $0.pathExtension.lowercased() == "pdf" || ImageSheet.isImage($0) }
     }
 
     func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {

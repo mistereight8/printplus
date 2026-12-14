@@ -87,6 +87,38 @@ enum SelfTest {
             try Composer.testSheet(to: t)
             render(t, prefix: out.appendingPathComponent("05_prova_orientamento"))
         } catch { print("ERRORE foglio di prova", error); fails += 1 }
+        // immagini: 7 foto finte di proporzioni diverse, impaginate 4 per A4 e 6 per A3
+        var imgs: [URL] = []
+        let sizes: [(Int, Int)] = [(1600, 1200), (1200, 1600), (1920, 1080), (1000, 1000), (1600, 1200), (800, 1200), (2000, 1000)]
+        let cols: [NSColor] = [.systemBlue, .systemPink, .systemYellow, .darkGray, .systemTeal, .systemOrange, .systemPurple]
+        for (k, sz) in sizes.enumerated() {
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: sz.0, pixelsHigh: sz.1, bitsPerSample: 8,
+                                             samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                             bytesPerRow: 0, bitsPerPixel: 0) else { continue }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            cols[k].setFill(); NSRect(x: 0, y: 0, width: sz.0, height: sz.1).fill()
+            NSColor.white.setStroke()
+            let pth = NSBezierPath(); pth.lineWidth = 20
+            pth.move(to: .zero); pth.line(to: NSPoint(x: sz.0, y: sz.1)); pth.stroke()
+            ("FOTO \(k + 1)" as NSString).draw(at: NSPoint(x: 40, y: sz.1 - 200),
+                withAttributes: [.font: NSFont.boldSystemFont(ofSize: 140), .foregroundColor: NSColor.white])
+            NSGraphicsContext.restoreGraphicsState()
+            let u = out.appendingPathComponent("foto_\(k + 1).png")
+            try? rep.representation(using: .png, properties: [:])?.write(to: u)
+            imgs.append(u)
+        }
+        for (name, per, fmt) in [("06_immagini_4xA4", 4, "A4"), ("07_immagini_6xA3", 6, "A3")] {
+            var o = ImageSheet.Options(); o.perPage = per; o.format = fmt
+            let pdf = out.appendingPathComponent(name + ".pdf")
+            do {
+                let n = try ImageSheet.build(imgs, o, to: pdf)
+                print(name, "pagine:", n)
+                render(pdf, prefix: out.appendingPathComponent(name))
+            } catch { print("ERRORE", name, error); fails += 1 }
+        }
+        for u in imgs { try? FileManager.default.removeItem(at: u) }
+
         // IPP: richiesta ben formata e lettura di una risposta finta
         let parsed = IPP.parse(Data([2, 0, 0, 0, 0, 0, 0, 1, 0x01, 0x04,
                                      0x23, 0, 13] + Array("printer-state".utf8) + [0, 4, 0, 0, 0, 3] + [0x03]))

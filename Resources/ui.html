@@ -69,6 +69,21 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 .modal .box.big .msg:before{content:"🥩";display:block;font-size:54px;margin-bottom:8px}
 .modal .box.big .bt{justify-content:center}
 .tag.rot{background:#e8f0fb;color:#1f5fbf}
+.seg{display:inline-flex;border:1px solid #c9c6be;border-radius:7px;overflow:hidden}
+.seg button{border:0;background:#fff;padding:5px 12px;font:inherit;cursor:pointer;color:var(--mute)}
+.seg button.on{background:var(--ink);color:#fff}
+.pgroup{margin:4px 0 14px}.ghead{gap:8px;margin-bottom:8px}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+.pcard{position:relative;border:2px solid var(--line);border-radius:8px;padding:6px;cursor:pointer;background:#fff;opacity:.55}
+.pcard.sel{border-color:var(--acc);opacity:1}
+.pimg{height:110px;display:flex;align-items:center;justify-content:center;background:#f0efea;border-radius:4px;overflow:hidden}
+.pimg img{max-width:100%;max-height:100%}
+.pcap{font-size:11px;color:var(--mute);margin-top:5px}
+.pchk{position:absolute;top:8px;right:8px;width:20px;height:20px;border-radius:50%;background:var(--acc);color:#fff;font-size:13px;line-height:20px;text-align:center}
+.pcard:not(.sel) .pchk{background:#fff;border:1px solid #c9c6be;line-height:18px}
+.frm{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;margin:4px 0 16px}
+.frm select,.frm input[type=number]{width:auto}
+.names{font-size:11px;color:var(--mute);margin:-6px 0 14px;max-height:60px;overflow:hidden}
 .rbtn{font-size:15px;line-height:1;padding:4px 8px}
 .rbtn.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .item .ctl select{max-width:110px}
@@ -103,11 +118,12 @@ body.native header{padding-top:10px}
 <div class="grid">
 <div>
   <div class="card">
-    <h2>Tavole</h2>
+    <div class="row" style="margin-bottom:10px"><h2 style="margin:0">Tavole</h2><div class="spacer"></div>
+      <div class="seg"><button id="v-elenco" class="on" onclick="setView('elenco')">Elenco</button><button id="v-pagine" onclick="setView('pagine')">Pagine</button></div></div>
     <div class="row" style="margin-bottom:10px">
       <label style="flex:1;margin:0">Commessa <input id="commessa" type="text" style="flex:1" placeholder="es. 2026-14 Concessionaria JLR"></label>
     </div>
-    <div id="drop">Trascina qui i PDF oppure <u>clicca per sceglierli</u>
+    <div id="drop">Trascina qui PDF o immagini oppure <u>clicca per sceglierli</u>
 </div>
     <div class="row" style="margin-bottom:6px">
       <span class="hint" id="count"></span><div class="spacer"></div>
@@ -273,6 +289,28 @@ function init(){
 var drop=$('drop');
 drop.onclick=function(){call('/api/open',null)};
 // i PDF arrivano dall'app: trascinati nella finestra, sull'icona in alto o scelti con il pannello
+// immagini trascinate: impaginazione N per pagina
+window.__images=function(info){
+  var def=info.count>=5?4:1, bg=document.createElement('div');bg.className='modal';
+  function opts(list,cur){return list.map(function(v){var val=Array.isArray(v)?v[0]:v,lab=Array.isArray(v)?v[1]:v;return '<option value="'+val+'"'+(val==cur?' selected':'')+'>'+lab+'</option>'}).join('')}
+  bg.innerHTML='<div class="box"><div class="msg"><b>Impaginare '+info.count+' immagin'+(info.count==1?'e':'i')+'?</b></div>'+
+    '<div class="names">'+info.names.map(esc).join(' · ')+(info.count>info.names.length?' …':'')+'</div>'+
+    '<div class="frm"><span>Immagini per pagina</span><select id="ip_per">'+opts([1,2,3,4,6,8,9,12,16,20,24],def)+'</select>'+
+    '<span>Formato pagina</span><select id="ip_fmt">'+opts(['A4','A3','A2','A1','A0'],'A4')+'</select>'+
+    '<span>Orientamento</span><select id="ip_or">'+opts([['auto','Automatico (immagini più grandi)'],['verticale','Verticale'],['orizzontale','Orizzontale']],'auto')+'</select>'+
+    '<span>Margine</span><span><input id="ip_mar" type="number" value="10" min="0" step="1"> mm</span>'+
+    '<span>Didascalie</span><label style="margin:0"><input id="ip_cap" type="checkbox" checked> nome del file sotto ogni immagine</label></div>'+
+    '<div class="bt"><button class="btn c">Annulla</button><button class="btn pri k">Crea le pagine</button></div></div>';
+  document.body.appendChild(bg);
+  function g(id){return bg.querySelector('#'+id)}
+  bg.querySelector('.c').onclick=function(){document.body.removeChild(bg)};
+  bg.querySelector('.k').onclick=function(){
+    var d={token:info.token,per:parseInt(g('ip_per').value),format:g('ip_fmt').value,orient:g('ip_or').value,
+           margin:parseFloat(g('ip_mar').value)||0,gap:5,captions:g('ip_cap').checked};
+    bg.querySelector('.box').innerHTML='<div class="msg">Impaginazione delle immagini…</div>';
+    call('/api/images',d).then(function(r){document.body.removeChild(bg);window.__added(r)});
+  };
+};
 window.__added=function(r){
   if(r.error){dlg(r.error);return}
   r.pages.forEach(function(p,i){items.push({uid:++seq,file:r.id,name:r.name,page:i+1,w:p[0],h:p[1],fmt:p[2],copies:1,scale:'100',rot:0,mh:false,mv:false,sel:true})});
@@ -286,8 +324,29 @@ function scaleOptions(cur){
   if(!found)h='<option value="'+cur+'" selected>'+cur.replace('pct:','')+'%</option>'+h;
   return h;
 }
+var VIEW='elenco';
+function setView(v){VIEW=v;$('v-elenco').classList.toggle('on',v=='elenco');$('v-pagine').classList.toggle('on',v=='pagine');renderItems()}
+function tstyle(it){return 'transform:rotate('+it.rot+'deg) scale('+(it.mh?-1:1)+','+(it.mv?-1:1)+')'}
+function toggleItem(k){items[k].sel=!items[k].sel;renderItems();relayout()}
+function selFile(f,b){items.forEach(function(i){if(i.file==f)i.sel=b});renderItems();relayout()}
+function delFile(f){items=items.filter(function(i){return i.file!=f});renderItems();relayout()}
+function renderGrid(){
+  var groups=[],byFile={};
+  items.forEach(function(it,k){if(!byFile[it.file]){byFile[it.file]={name:it.name,file:it.file,list:[]};groups.push(byFile[it.file])}byFile[it.file].list.push(k)});
+  $('items').innerHTML=groups.map(function(g){
+    var nsel=g.list.filter(function(k){return items[k].sel}).length;
+    return '<div class="pgroup"><div class="row ghead"><b>'+esc(g.name)+'</b><span class="meta">'+nsel+' di '+g.list.length+' pagine</span><div class="spacer"></div>'+
+      '<button class="btn small" onclick="selFile(\''+g.file+'\',true)">Tutte</button><button class="btn small" onclick="selFile(\''+g.file+'\',false)">Nessuna</button>'+
+      '<button class="x" title="Togli questo file" onclick="delFile(\''+g.file+'\')">×</button></div><div class="pgrid">'+
+      g.list.map(function(k){var it=items[k];
+        return '<div class="pcard'+(it.sel?' sel':'')+'" onclick="toggleItem('+k+')" title="'+esc(it.name)+' p.'+it.page+' — clic per scegliere">'+
+          '<div class="pimg"><img src="/thumb/'+it.file+'/'+it.page+'.png" style="'+tstyle(it)+'"></div>'+
+          '<div class="pcap"><span class="tag'+(it.fmt=='fuori formato'?' ff':'')+'">'+esc(it.fmt)+'</span>p.'+it.page+(it.copies>1?' · ×'+it.copies:'')+'</div>'+
+          '<span class="pchk">'+(it.sel?'✓':'')+'</span></div>'}).join('')+'</div></div>'}).join('');
+}
 function renderItems(){
   $('count').textContent=items.length?(items.filter(function(i){return i.sel}).length+' di '+items.length+' tavole selezionate'):'';
+  if(VIEW=='pagine'){renderGrid();return}
   $('items').innerHTML=items.map(function(it,k){
     return '<div class="item"><input type="checkbox" '+(it.sel?'checked':'')+' onchange="items['+k+'].sel=this.checked;renderItems();relayout()">'+
       '<img src="/thumb/'+it.file+'/'+it.page+'.png" style="transform:rotate('+it.rot+'deg) scale('+(it.mh?-1:1)+','+(it.mv?-1:1)+')" onerror="this.outerHTML=\'<div class=ph></div>\'">'+

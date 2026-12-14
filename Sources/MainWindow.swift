@@ -8,7 +8,7 @@ final class DropWebView: WKWebView {
     private func pdfs(_ s: NSDraggingInfo) -> [URL] {
         let urls = s.draggingPasteboard.readObjects(forClasses: [NSURL.self],
                                                     options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        return urls.filter { $0.pathExtension.lowercased() == "pdf" }
+        return urls.filter { $0.pathExtension.lowercased() == "pdf" || ImageSheet.isImage($0) }
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -58,8 +58,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true
         p.canChooseDirectories = false
-        p.allowedFileTypes = ["pdf"]
-        p.message = "Scegli le tavole da stampare"
+        p.allowedFileTypes = ["pdf"] + Array(ImageSheet.extensions)
+        p.message = "Scegli le tavole PDF o le immagini da stampare"
         p.beginSheetModal(for: window!) { r in
             if r == .OK { self.add(p.urls) }
         }
@@ -118,9 +118,19 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
 
     // MARK: File
 
+    private var imageBatches: [String: [URL]] = [:]
+
     func add(_ urls: [URL]) {
+        let imgs = urls.filter { ImageSheet.isImage($0) }
+        let pdfs = urls.filter { !ImageSheet.isImage($0) }
+        if !imgs.isEmpty {
+            let token = UUID().uuidString
+            imageBatches[token] = imgs
+            let names = imgs.prefix(8).map { $0.lastPathComponent }
+            js("window.__images(\(Bridge.json(["token": token, "count": imgs.count, "names": names])))")
+        }
         work.async {
-            for u in urls {
+            for u in pdfs {
                 let r = Api.shared.addFile(u)
                 DispatchQueue.main.async { self.js("window.__added(\(Bridge.json(r)))") }
             }
@@ -159,6 +169,31 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
         case "/api/quit":
             reply(id, ["ok": true])
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
+            return
+        case "/api/images":
+            let token = dstr(data["token"])
+            guard let urls = imageBatches.removeValue(forKey: token) else { reply(id, ["error": "immagini non più disponibili"]); return }
+            var o = ImageSheet.Options()
+            o.perPage = max(1, Int(dnum(data["per"], 4)))
+            o.format = dstr(data["format"], "A4")
+            o.orient = dstr(data["orient"], "auto")
+            o.margin = dnum(data["margin"], 10)
+            o.gap = dnum(data["gap"], 5)
+            o.captions = dbool(data["captions"])
+            work.async {
+                var res: [String: Any]
+                do {
+                    let f = DateFormatter(); f.dateFormat = "HHmmss"
+                    let out = Api.shared.outDir.appendingPathComponent("Immagini \(urls.count) - \(o.perPage) per \(o.format) \(f.string(from: Date())).pdf")
+                    _ = try ImageSheet.build(urls, o, to: out)
+                    res = Api.shared.addFile(out)
+                } catch let e as LayoutError {
+                    res = ["error": e.message]
+                } catch {
+                    res = ["error": "\(error)"]
+                }
+                DispatchQueue.main.async { self.reply(id, res) }
+            }
             return
         case "/api/close":
             window?.performClose(nil); reply(id, ["ok": true]); return
