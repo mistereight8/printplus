@@ -14,6 +14,24 @@ final class Api {
     /// Coda seriale per tutto ciò che tocca i PDF (PDFKit non è thread-safe).
     let pdfQueue = DispatchQueue(label: "printplus.pdf")
     private(set) var files: [String: LoadedPDF] = [:]
+    private var colorCache: [String: Bool] = [:]   // "id:pagina" -> a colori (accesso solo da pdfQueue)
+
+    /// La pagina è a colori? (chiamare dentro pdfQueue)
+    func pageIsColor(_ f: LoadedPDF, _ page: Int) -> Bool {
+        let k = "\(f.id):\(page)"
+        if let v = colorCache[k] { return v }
+        let v = Thumbs.isColor(f, page: page)
+        colorCache[k] = v
+        return v
+    }
+
+    /// Colore da usare per un foglio: "auto" = scala di grigi se tutte le sue tavole sono in bianco e nero.
+    func sheetColor(_ sh: Sheet, _ refs: [String: Ref], _ st: [String: Any]) -> String {
+        let c = dstr(st["color"], "color")
+        if c != "auto" { return c }
+        for p in sh.places { if let r = refs[p.ref], pageIsColor(r.file, r.page) { return "color" } }
+        return "monochrome"
+    }
     var lastStatus: [String: Any] = [:]
 
     static let defaults: [String: Any] = [
@@ -31,6 +49,76 @@ final class Api {
         migrate(from: home.appendingPathComponent("Documents/Signorstampatutto"))
         try? fm.createDirectory(at: baseDir, withIntermediateDirectories: true)
         try? fm.createDirectory(at: outDir, withIntermediateDirectories: true)
+        DispatchQueue.global(qos: .utility).async { self.cleanArchive() }
+    }
+
+    // MARK: Archivio dei lavori (ristampa identica)
+
+    var archiveDir: URL { return baseDir.appendingPathComponent("Archivio") }
+
+    /// Cancella le stampe archiviate più vecchie dei giorni impostati (0 = mai).
+    func cleanArchive() {
+        let days = dnum(settings()["archive_days"], 60)
+        guard days > 0, let list = try? fm.contentsOfDirectory(at: archiveDir, includingPropertiesForKeys: [.creationDateKey]) else { return }
+        let limit = Date().addingTimeInterval(-days * 86400)
+        for u in list {
+            let d = (try? u.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
+            if d < limit { try? fm.removeItem(at: u) }
+        }
+    }
+
+    func archive(_ id: String, _ info: [String: Any], pdfs: [URL]) {
+        let dir = archiveDir.appendingPathComponent(id)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        for u in pdfs { try? fm.copyItem(at: u, to: dir.appendingPathComponent(u.lastPathComponent)) }
+        if let d = try? JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted]) {
+            try? d.write(to: dir.appendingPathComponent("lavoro.json"))
+        }
+    }
+
+    func archiveList() -> [[String: Any]] {
+        guard let list = try? fm.contentsOfDirectory(atPath: archiveDir.path) else { return [] }
+        var out: [[String: Any]] = []
+        for id in list.sorted(by: >) {
+            let u = archiveDir.appendingPathComponent(id).appendingPathComponent("lavoro.json")
+            guard let d = try? Data(contentsOf: u), var o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
+            o["id"] = id
+            o.removeValue(forKey: "jobs"); o.removeValue(forKey: "rows")
+            out.append(o)
+            if out.count >= 300 { break }
+        }
+        return out
+    }
+
+    /// Ristampa identica di un lavoro archiviato (stessi fogli, stesse opzioni), anche su un'altra stampante.
+    func reprint(_ id: String, printer: String) throws -> [String: Any] {
+        guard id.range(of: "^[A-Za-z0-9_\\-]+$", options: .regularExpression) != nil else { throw LayoutError(message: "lavoro non valido") }
+        let dir = archiveDir.appendingPathComponent(id)
+        guard let d = try? Data(contentsOf: dir.appendingPathComponent("lavoro.json")),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { throw LayoutError(message: "lavoro non trovato nell'archivio") }
+        let pr = printer.isEmpty ? dstr(o["printer"]) : printer
+        var ids: [String] = [], lines: [String] = [], failed = 0
+        for j in (o["jobs"] as? [[String: Any]]) ?? [] {
+            var args = ((j["args"] as? [Any]) ?? []).map { dstr($0) }
+            if let k = args.firstIndex(of: "-d"), k + 1 < args.count { args[k + 1] = pr }
+            args.append(dir.appendingPathComponent(dstr(j["file"])).path)
+            let r = PrintSys.run("/usr/bin/lp", args)
+            if r.code != 0 { failed += 1 }
+            if let m = r.out.range(of: "request id is ([^ ]+)", options: .regularExpression) {
+                ids.append(String(r.out[m].dropFirst("request id is ".count)))
+            }
+            lines.append((r.code == 0 ? "OK      " : "ERRORE  ") + dstr(j["desc"]) + " — " + r.out.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if failed == 0, let rows = o["rows"] as? [[Any]] {
+            let lf = DateFormatter(); lf.dateFormat = "yyyy-MM-dd HH:mm"
+            appendLog(rows.map { r in
+                var x = r.map { dstr($0) }
+                if !x.isEmpty { x[0] = lf.string(from: Date()) }
+                if x.count > 2 { x[2] = x[2] + " (ristampa)" }
+                return x
+            })
+        }
+        return ["log": lines.joined(separator: "\n"), "ids": ids, "sheets": ids.count + failed, "failed": failed, "printer": pr, "ok": failed == 0]
     }
 
     private func migrate(from old: URL) {
@@ -63,7 +151,7 @@ final class Api {
 
     /// Tipo di stampante: "rotolo" (plotter) o "fogli" (A4/A3). Default dal nome della coda.
     static let cfgKeys = ["type", "paper", "roll_width", "margin", "sheet_margin", "costo_mq", "costo_foglio", "printer_host", "extra",
-                          "driver", "nup", "sides"]
+                          "driver", "nup", "sides", "tile", "overlap", "intent"]
 
     /// Impostazioni di una stampante: tipo ("rotolo" plotter / "fogli"), carta, rotolo, margini, costi, IP, opzioni driver.
     /// Valori di partenza dal nome della coda e dalle impostazioni generali delle versioni precedenti.
@@ -77,7 +165,7 @@ final class Api {
             "roll_width": s["roll_width"] ?? 914, "margin": s["margin"] ?? 5, "sheet_margin": 5,
             "costo_mq": isRoll ? (s["costo_mq"] ?? 0) : 0, "costo_foglio": 0,
             "printer_host": isRoll ? (s["printer_host"] ?? "") : "", "extra": isRoll ? (s["extra"] ?? "") : "",
-            "driver": [String: Any](), "nup": 1, "sides": "one-sided",
+            "driver": [String: Any](), "nup": 1, "sides": "one-sided", "tile": false, "overlap": 10, "intent": "",
         ]
         for k in Api.cfgKeys { if let v = cfg[k] { out[k] = v } }
         return out
@@ -90,7 +178,7 @@ final class Api {
         for (k, v) in given { s[k] = v }
         let c = printerCfg(dstr(s["printer"]), s)
         for k in Api.cfgKeys { s[k == "type" ? "ptype" : k] = c[k] }
-        for k in ["ptype", "paper", "nup", "sides"] { if let v = given[k] { s[k] = v } }   // usato dall'autotest
+        for k in ["ptype", "paper", "nup", "sides", "tile", "overlap"] { if let v = given[k] { s[k] = v } }   // usato dall'autotest
         return s
     }
 
@@ -131,7 +219,7 @@ final class Api {
                 let k1 = min(c.w / e.bw, c.h / e.bh), k2 = min(c.w / e.bh, c.h / e.bw)
                 let k = min(1, max(k1, k2))
                 if k < 1 { e = (e.bw * k, e.bh * k, e.s * k, e.ox * k, e.oy * k) }
-            } else if fogli {   // riduce la tavola al foglio, se serve
+            } else if fogli && !dbool(st["tile"]) {   // riduce la tavola al foglio, se serve (con la piastrellatura no)
                 let k = Layout.sheetPaper(e.bw, e.bh, paper: dstr(st["paper"], "auto"), margin: dnum(st["sheet_margin"], 5)).s
                 if k < 1 { e = (e.bw * k, e.bh * k, e.s * k, e.ox * k, e.oy * k) }
             }
@@ -220,10 +308,14 @@ final class Api {
                 let sheets = try Layout.layout(pieces, st)
                 let out: [[String: Any]] = sheets.map { sh in
                     ["across": sh.across, "length": sh.length, "copies": sh.copies, "paper": sh.paper,
+                     "color": self.sheetColor(sh, refs, st),
                      "places": sh.places.map { p -> [String: Any] in
                         let r = refs[p.ref]!
-                        return ["x": p.x, "y": p.y, "w": p.w, "h": p.h, "rot": p.rot, "file": r.file.id,
-                                "page": r.page + 1, "name": r.file.name, "fmt": r.fmt, "urot": r.urot, "mh": r.mh, "mv": r.mv]
+                        var o: [String: Any] = ["x": p.x, "y": p.y, "w": p.w, "h": p.h, "rot": p.rot, "file": r.file.id,
+                                "page": r.page + 1, "name": r.file.name, "fmt": r.fmt, "urot": r.urot, "mh": r.mh, "mv": r.mv,
+                                "tile": p.tile]
+                        if let c = p.clip { o["clip"] = [c.minX, c.minY, c.width, c.height] }
+                        return o
                      }]
                 }
                 return ["sheets": out, "summary": self.summary(sheets, refs, st)]
@@ -262,6 +354,18 @@ final class Api {
 
         case "/api/registro":
             return readLog()
+
+        case "/api/archive":
+            return archiveList()
+
+        case "/api/reprint":
+            return try reprint(dstr(data["id"]), printer: dstr(data["printer"]))
+
+        case "/api/archive_delete":
+            let id = dstr(data["id"])
+            guard id.range(of: "^[A-Za-z0-9_\\-]+$", options: .regularExpression) != nil else { throw LayoutError(message: "lavoro non valido") }
+            try? fm.removeItem(at: archiveDir.appendingPathComponent(id))
+            return ["ok": true]
 
         case "/api/jobs":   // avanzamento dei lavori inviati + problemi della stampante
             let s = settings()
@@ -336,16 +440,18 @@ final class Api {
         guard !dstr(st["printer"]).isEmpty else { throw LayoutError(message: "seleziona la coda della stampante") }
 
         var lines: [String] = [], rows: [[String]] = [], ids: [String] = []
+        var archJobs: [[String: Any]] = [], archPDFs: [URL] = []
         let roll = dnum(st["roll_width"], 914), cmq = dnum(st["costo_mq"]), cfo = dnum(st["costo_foglio"])
         let lf = DateFormatter(); lf.dateFormat = "yyyy-MM-dd HH:mm"
         // Lavori: sul rotolo un lavoro per foglio; sulle stampanti a fogli un solo lavoro per formato di carta
         // (serve per fronte-retro e copie fascicolate).
-        struct Job { var orig: [Sheet]; var pages: [Sheet]; var copies: Int; var paper: String }
+        struct Job { var orig: [Sheet]; var pages: [Sheet]; var copies: Int; var paper: String; var color: String }
         var jobs: [Job] = []
+        let colors: [String] = pdfQueue.sync { sheets.map { self.sheetColor($0, refs, st) } }
         if dstr(st["ptype"]) == "fogli" {
-            for sh in sheets {
-                if let last = jobs.last, last.paper == sh.paper { jobs[jobs.count - 1].orig.append(sh) }
-                else { jobs.append(Job(orig: [sh], pages: [], copies: 1, paper: sh.paper)) }
+            for (k, sh) in sheets.enumerated() {
+                if let last = jobs.last, last.paper == sh.paper, last.color == colors[k] { jobs[jobs.count - 1].orig.append(sh) }
+                else { jobs.append(Job(orig: [sh], pages: [], copies: 1, paper: sh.paper, color: colors[k])) }
             }
             for k in jobs.indices {
                 let cs = Set(jobs[k].orig.map { $0.copies })
@@ -357,7 +463,7 @@ final class Api {
                 }
             }
         } else {
-            jobs = sheets.map { Job(orig: [$0], pages: [$0], copies: $0.copies, paper: "") }
+            jobs = sheets.enumerated().map { Job(orig: [$0.element], pages: [$0.element], copies: $0.element.copies, paper: "", color: colors[$0.offset]) }
         }
 
         for (i, jb) in jobs.enumerated() {
@@ -365,7 +471,9 @@ final class Api {
             progress?(i, jobs.count, "Preparazione \(jobs.count > 1 ? "del lavoro \(i + 1) di \(jobs.count)" : "della stampa")…")
             try pdfQueue.sync { try Composer.build(jb.pages, refs: refs, st: st, to: pdf, label: label) }
             let first = jb.pages[0]
-            let args = PrintSys.lpArgs(st, pdf: pdf, across: first.across, length: first.length, copies: jb.copies, paper: jb.paper)
+            var stj = st
+            stj["color"] = jb.color
+            let args = PrintSys.lpArgs(stj, pdf: pdf, across: first.across, length: first.length, copies: jb.copies, paper: jb.paper)
             let n = jb.orig.reduce(0) { $0 + $1.places.count }
             let desc: String
             if jb.paper.isEmpty {
@@ -384,6 +492,8 @@ final class Api {
             if let m = r.out.range(of: "request id is ([^ ]+)", options: .regularExpression) {
                 ids.append(String(r.out[m].dropFirst("request id is ".count)))
             }
+            archJobs.append(["file": pdf.lastPathComponent, "args": Array(args.dropLast()), "desc": desc])
+            archPDFs.append(pdf)
             lines.append((r.code == 0 ? "OK      " : "ERRORE  ") + desc + " — " + r.out.trimmingCharacters(in: .whitespacesAndNewlines))
             for sh in jb.orig {
                 let n1 = sh.places.count
@@ -394,7 +504,7 @@ final class Api {
                     guard let rf = refs[p.ref] else { continue }
                     let fmt = rf.s == 1 ? rf.fmt : String(format: "%@ (scala %.0f%%)", rf.fmt, rf.s * 100)
                     rows.append([lf.string(from: now), commessa, "\(rf.file.name) p.\(rf.page + 1)", fmt, String(Int(c)),
-                                 dstr(st["color"]), String(r3(rf.bw * rf.bh / 1e6 * c)), String(sh.paper.isEmpty ? r3(sh.length / 1000 * share * c) : 0),
+                                 jb.color, String(r3(rf.bw * rf.bh / 1e6 * c)), String(sh.paper.isEmpty ? r3(sh.length / 1000 * share * c) : 0),
                                  String(r3(paper * share * c)),
                                  String(r2(!sh.paper.isEmpty && cfo > 0 ? share * c * cfo : paper * share * c * cmq)), esito])
                 }
@@ -403,6 +513,17 @@ final class Api {
         if !rows.isEmpty {
             appendLog(rows)
             lines.append("\nRegistro aggiornato: " + logURL.path)
+            // archivio: stessi fogli e stesse opzioni, per la ristampa identica
+            if rows.contains(where: { $0.last == "ok" }) && dnum(settings()["archive_days"], 60) != -1 {
+                let names = sheets.flatMap { $0.places.compactMap { p -> String? in refs[p.ref].map { "\($0.file.name) p.\($0.page + 1)" } } }
+                var uniq: [String] = []
+                for n in names where !uniq.contains(n) { uniq.append(n) }
+                let df = DateFormatter(); df.dateFormat = "dd/MM/yyyy HH:mm"
+                let info: [String: Any] = ["date": df.string(from: now), "commessa": commessa, "printer": dstr(st["printer"]),
+                                           "fogli": jobs.reduce(0) { $0 + $1.pages.count }, "tavole": uniq,
+                                           "jobs": archJobs, "rows": rows, "summary": summary(sheets, refs, st)]
+                archive(st0 + "_" + safe, info, pdfs: archPDFs)
+            }
         }
         let ok = !rows.isEmpty && rows.allSatisfy { $0.last == "ok" }
         progress?(jobs.count, jobs.count, "Inviato")

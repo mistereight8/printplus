@@ -43,6 +43,7 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APPDIR/Contents/Resources/AppIcon.icns"
 
+# loghi anche per l'autotest (Bundle.main) — già copiati sopra
 # Firma "ad hoc" (senza account sviluppatore): necessaria su Apple Silicon
 codesign --force --deep --sign - "$APPDIR"
 codesign --verify --verbose "$APPDIR"

@@ -21,6 +21,9 @@ Compatibile da **macOS 10.14 Mojave** fino all'ultimo macOS, su Mac Intel e Appl
 - Opzioni del driver come menu per ogni stampante: tipo di carta, alimentazione (cassetto, posteriore, rotolo), taglio, qualità e altre.
 - Scala architettonica per tavola (es. da 1:100 a 1:200) e timbro facoltativo (testo, data, scala o «non in scala»).
 - Stampanti a fogli: più pagine per foglio, fronte-retro, copie fascicolate; stato via Bonjour senza IP.
+- Piastrellatura su A4/A3 con sovrapposizione; modelli di presentazione (una grande + piccole, tavola con cartiglio) con logo dello studio.
+- Colore automatico per tavola (scala di grigi per quelle in bianco e nero), anteprima in grigi, resa del colore per stampante.
+- Archivio delle stampe con ristampa identica, anche su un'altra stampante.
 - Avanzamento della stampa (preparazione, invio, lavori completati) e avvisi in chiaro: carta esaurita o inceppata, sportello aperto, inchiostro, coda in pausa (con «Riprendi la coda»), stampante non raggiungibile.
 
 Registro, impostazioni e preset sono gli stessi di Signorstampatutto/Print+ 4 (cartella `Documenti/Print+`, ripresi da soli).

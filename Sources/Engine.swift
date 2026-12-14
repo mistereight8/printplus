@@ -94,6 +94,9 @@ struct Place {
     var w: Double
     var h: Double
     var rot: Bool
+    var clip: CGRect? = nil     // piastrellatura: parte visibile sul foglio (mm, dall'alto)
+    var tile: String = ""       // piastrellatura: "riga 1/2 · colonna 2/3"
+    var tileEdges: [String] = [] // lati con sovrapposizione: "l","r","t","b"
 }
 
 struct Sheet {
@@ -211,14 +214,48 @@ enum Layout {
                 }
                 return sheets
             }
-            return pieces.map { p in
+            let tiling = dbool(st["tile"])
+            let ov = max(0, dnum(st["overlap"], 10))
+            var out: [Sheet] = []
+            for p in pieces {
+                let fits = sheetPaper(p.bw, p.bh, paper: paper, margin: m).s >= 0.999
+                if tiling && !fits {
+                    // piastrellatura al 100%: la tavola viene divisa su più fogli con sovrapposizione
+                    let pname = paper == "auto" || paper.isEmpty ? "A3" : paper
+                    let f = Formats.size(pname) ?? (297, 420)
+                    let aw = f.0 - 2 * m, ah = f.1 - 2 * m
+                    func count(_ pw: Double, _ ph: Double) -> (Int, Int) {
+                        return (max(1, Int(ceil((pw - ov) / (aw - ov) - 1e-6))), max(1, Int(ceil((ph - ov) / (ah - ov) - 1e-6))))
+                    }
+                    let c0 = count(p.bw, p.bh), c1 = count(p.bh, p.bw)
+                    let rot = c1.0 * c1.1 < c0.0 * c0.1
+                    let pw = rot ? p.bh : p.bw, ph = rot ? p.bw : p.bh
+                    let (cols, rows) = rot ? c1 : c0
+                    for r in 0..<rows {
+                        for c in 0..<cols {
+                            let tx = Double(c) * (aw - ov), ty = Double(r) * (ah - ov)
+                            var edges: [String] = []
+                            if c > 0 { edges.append("l") }
+                            if c < cols - 1 { edges.append("r") }
+                            if r > 0 { edges.append("t") }
+                            if r < rows - 1 { edges.append("b") }
+                            let clip = CGRect(x: m, y: m, width: min(aw, pw - tx), height: min(ah, ph - ty))
+                            out.append(Sheet(across: f.0, length: f.1, copies: p.copies,
+                                             places: [Place(ref: p.ref, x: m - tx, y: m - ty, w: pw, h: ph, rot: rot, clip: clip,
+                                                            tile: "riga \(r + 1)/\(rows) · colonna \(c + 1)/\(cols)", tileEdges: edges)],
+                                             paper: pname))
+                        }
+                    }
+                    continue
+                }
                 let sp = sheetPaper(p.bw, p.bh, paper: paper, margin: m)
                 let rot = p.bw > p.bh + 0.01          // tavola orizzontale: ruotata sul foglio verticale
                 let pw = rot ? p.bh : p.bw, ph = rot ? p.bw : p.bh
-                return Sheet(across: sp.w, length: sp.h, copies: p.copies,
+                out.append(Sheet(across: sp.w, length: sp.h, copies: p.copies,
                              places: [Place(ref: p.ref, x: (sp.w - pw) / 2, y: (sp.h - ph) / 2, w: pw, h: ph, rot: rot)],
-                             paper: sp.name)
+                             paper: sp.name))
             }
+            return out
         }
         let roll = dnum(st["roll_width"], 914)
         let m = dnum(st["margin"], 5)
@@ -411,6 +448,28 @@ enum Composer {
         return (s as NSString).size(withAttributes: [.font: font]).width
     }
 
+    /// Piastrellatura: linee tratteggiate dove inizia la sovrapposizione e nome della tessera.
+    static func drawTileMarks(_ ctx: CGContext, _ c: CGRect, _ pl: Place, _ H: CGFloat, _ r: Ref, ov: Double) {
+        let x0 = c.minX * MM, x1 = c.maxX * MM, yTop = H - c.minY * MM, yBot = H - c.maxY * MM
+        let o = CGFloat(ov) * MM
+        ctx.saveGState()
+        ctx.setStrokeColor(NSColor(calibratedWhite: 0, alpha: 0.55).cgColor)
+        ctx.setLineWidth(0.4)
+        ctx.setLineDash(phase: 0, lengths: [3, 3])
+        if pl.tileEdges.contains("r") { ctx.move(to: CGPoint(x: x1 - o, y: yBot)); ctx.addLine(to: CGPoint(x: x1 - o, y: yTop)) }
+        if pl.tileEdges.contains("b") { ctx.move(to: CGPoint(x: x0, y: yBot + o)); ctx.addLine(to: CGPoint(x: x1, y: yBot + o)) }
+        ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
+        ctx.setLineWidth(0.6)
+        ctx.stroke(CGRect(x: x0, y: yBot, width: x1 - x0, height: yTop - yBot))
+        ctx.restoreGState()
+        let txt = "\(r.file.name) p.\(r.page + 1) — \(pl.tile)"
+        let tw = textWidth(txt, size: 6.5)
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fill(CGRect(x: x0 + 3, y: yTop - 11, width: tw + 6, height: 9))
+        drawText(ctx, txt, at: CGPoint(x: x0 + 6, y: yTop - 10), size: 6.5)
+    }
+
     /// Testo della scala per il timbro.
     static func scaleText(_ r: Ref) -> String {
         if r.scale.hasPrefix("arch:") {
@@ -484,10 +543,18 @@ enum Composer {
                 guard let r = refs[pl.ref], let page = r.file.doc.page(at: r.page), let cg = page.pageRef,
                       let tr = placeTransform(r, pl, sheetHeight: H) else { continue }
                 ctx.saveGState()
+                if let c = pl.clip {
+                    ctx.clip(to: CGRect(x: c.minX * MM, y: H - c.maxY * MM, width: c.width * MM, height: c.height * MM))
+                }
                 ctx.concatenate(tr)
                 ctx.clip(to: page.bounds(for: .cropBox))
                 ctx.drawPDFPage(cg)
                 ctx.restoreGState()
+                if let c = pl.clip, !pl.tile.isEmpty {
+                    drawTileMarks(ctx, c, pl, H, r, ov: dnum(st["overlap"], 10))
+                    names.append("\(r.file.name) p.\(r.page + 1) \(pl.tile)")
+                    continue
+                }
                 if dbool(st["stamp"]) { drawStamp(ctx, r, pl, sheetHeight: H, st, date: stampDate) }
                 names.append("\(r.file.name) p.\(r.page + 1)")
                 if dbool(st["cutmarks"]) {
@@ -551,6 +618,30 @@ enum Composer {
 // MARK: - Miniature
 
 enum Thumbs {
+    /// La pagina contiene colori? (miniatura: pixel con differenza tra i canali sopra soglia)
+    static func isColor(_ f: LoadedPDF, page: Int) -> Bool {
+        guard let p = f.doc.page(at: page) else { return true }
+        let b = p.bounds(for: .cropBox)
+        let k: CGFloat = 400 / max(b.width, b.height)
+        let img = p.thumbnail(of: NSSize(width: max(1, b.width * k), height: max(1, b.height * k)), for: .cropBox)
+        var rect = NSRect(origin: .zero, size: img.size)
+        guard let cg = img.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return true }
+        let w = cg.width, h = cg.height
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return true }
+        ctx.setFillColor(NSColor.white.cgColor); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var colored = 0
+        var i = 0
+        while i < buf.count {
+            let r = Int(buf[i]), g = Int(buf[i + 1]), bl = Int(buf[i + 2])
+            if max(r, max(g, bl)) - min(r, min(g, bl)) > 40 { colored += 1 }
+            i += 4
+        }
+        return colored > max(20, w * h / 2000)   // più dello 0,05% dei pixel
+    }
+
     static func png(_ f: LoadedPDF, page: Int, size: CGFloat = 360) -> Data? {
         guard let p = f.doc.page(at: page) else { return nil }
         let b = p.bounds(for: .cropBox)

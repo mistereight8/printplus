@@ -16,7 +16,7 @@ enum SelfTest {
             ctx.stroke(mb.insetBy(dx: 4, dy: 4))
             ctx.move(to: .zero); ctx.addLine(to: CGPoint(x: mb.width, y: mb.height)); ctx.strokePath()
             ctx.setFillColor(NSColor(calibratedRed: 0, green: 0.63, blue: 0.89, alpha: 1).cgColor)
-            ctx.fill(CGRect(x: 40, y: mb.height - 160, width: 120, height: 120))   // quadrato ciano in alto a sinistra
+            if i != 2 { ctx.fill(CGRect(x: 40, y: mb.height - 160, width: 120, height: 120)) }   // quadrato ciano (tavola 3 in bianco e nero)
             Composer.drawText(ctx, "TAVOLA \(i + 1)  \(Int(s.0))x\(Int(s.1))", at: CGPoint(x: 180, y: mb.height - 120), size: 70, bold: true)
             ctx.endPDFPage()
         }
@@ -70,6 +70,8 @@ enum SelfTest {
             ("10_rotolo_timbro_diag_scala", ["nesting": true, "orient": "verticale", "stamp": true, "stamp_text": "Per approvazione",
                                              "stamp_pos": "diag", "stamp_date": true, "stamp_scale": true],
              items([1: ["scale": "arch:100:200"], 5: ["scale": "fit:A2"]])),
+            ("11_fogli_piastrella_A3", ["ptype": "fogli", "paper": "A3", "tile": true, "overlap": 10], items()),
+            ("12_rotolo_colore_auto", ["nesting": true, "color": "auto"], items()),
             ("04_rotazioni_specchi", ["nesting": false, "orient": "pdf"],
              items([1: ["rot": 90], 2: ["mh": true], 3: ["mv": true], 4: ["rot": 180, "mh": true], 5: ["scale": "fit:A3"]])),
         ]
@@ -78,7 +80,7 @@ enum SelfTest {
             do {
                 let lay = try api.handle("/api/layout", ["settings": st, "items": its]) as! [String: Any]
                 let sheets = lay["sheets"] as! [[String: Any]]
-                print(name, "fogli:", sheets.map { "\(Int(dnum($0["across"])))x\(Int(dnum($0["length"])))" }, "riepilogo:", lay["summary"] ?? "")
+                print(name, "fogli:", sheets.map { "\(Int(dnum($0["across"])))x\(Int(dnum($0["length"]))) \(dstr($0["color"]))" }, "riepilogo:", lay["summary"] ?? "")
                 let ex = try api.job(["settings": st, "items": its, "commessa": "Prova " + name], export: true)
                 let p = URL(fileURLWithPath: ex["path"] as! String)
                 render(p, prefix: out.appendingPathComponent(name))
@@ -116,6 +118,16 @@ enum SelfTest {
         }
         for (name, per, fmt) in [("06_immagini_4xA4", 4, "A4"), ("07_immagini_6xA3", 6, "A3")] {
             var o = ImageSheet.Options(); o.perPage = per; o.format = fmt
+            let pdf = out.appendingPathComponent(name + ".pdf")
+            do {
+                let n = try ImageSheet.build(imgs, o, to: pdf)
+                print(name, "pagine:", n)
+                render(pdf, prefix: out.appendingPathComponent(name))
+            } catch { print("ERRORE", name, error); fails += 1 }
+        }
+        for (name, tpl, fmt) in [("13_modello_presentazione_A3", "presentazione", "A3"), ("14_modello_cartiglio_A2", "cartiglio", "A2")] {
+            var o = ImageSheet.Options(); o.template = tpl; o.format = fmt; o.orient = "orizzontale"; o.perPage = 4
+            o.title = "Viste del soggiorno"; o.project = "2026-14 Concessionaria JLR"; o.logo = "Logo-signorotto"
             let pdf = out.appendingPathComponent(name + ".pdf")
             do {
                 let n = try ImageSheet.build(imgs, o, to: pdf)

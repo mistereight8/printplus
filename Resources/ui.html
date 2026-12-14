@@ -199,7 +199,7 @@ body:not(.fogli) .fogli-only{display:none}
       <label><input type="checkbox" class="opt" id="stamp_date"> data e ora di stampa</label>
       <label><input type="checkbox" class="opt" id="stamp_scale"> scala (o «non in scala» se ridotta)</label>
     </div>
-    <label>Colore <select class="opt" id="color"><option value="color">Colori</option><option value="monochrome">Scala di grigi</option></select></label>
+    <label>Colore <select class="opt" id="color"><option value="auto">Automatico (grigi per le tavole in bianco e nero)</option><option value="color">Colori</option><option value="monochrome">Scala di grigi</option></select></label>
     <label>Qualità <select class="opt" id="quality"><option value="">Default</option><option value="3">Bozza</option><option value="4">Normale</option><option value="5">Alta</option></select></label>
     <span class="rotolo-only"><label>Spazio tra tavole <input class="opt" id="gap" type="number" min="0" step="1"> mm</label>
     <label>Foglio max <input class="opt" id="max_len" type="number" min="300" step="100"> mm</label></span>
@@ -227,6 +227,10 @@ body:not(.fogli) .fogli-only{display:none}
         <option value="6">6</option><option value="8">8</option><option value="9">9</option><option value="16">16</option></select></label>
       <label style="margin:0" class="fogli-only">Fronte-retro <select id="sides"><option value="one-sided">no</option>
         <option value="two-sided-long-edge">lato lungo</option><option value="two-sided-short-edge">lato corto</option></select></label>
+    </div>
+    <div class="row fogli-only" style="margin-bottom:8px">
+      <label style="margin:0"><input type="checkbox" id="tile"> Piastrella le tavole grandi al 100% (invece di ridurle)</label>
+      <label style="margin:0">sovrapposizione <input id="overlap" type="number" min="0" step="1" style="width:56px"> mm</label>
     </div>
     <div class="row" id="drvmain" style="margin-bottom:6px"></div>
     <div id="drvall" style="display:none;margin-bottom:8px"></div>
@@ -266,6 +270,11 @@ body:not(.fogli) .fogli-only{display:none}
 <!-- ============================ REGISTRO ============================ -->
 <section class="tab" id="t-registro">
 <div class="head"><h1>Registro</h1><div class="meta">CONSUMI PER COMMESSA</div></div>
+<div class="card"><h2>Archivio delle stampe</h2>
+  <div class="hint" style="margin-bottom:10px">Ogni stampa viene archiviata con i fogli esatti e le stesse opzioni: «Ristampa» la rifà identica, anche su un'altra stampante.</div>
+  <div id="arch"></div>
+  <div class="row" style="margin-top:10px"><label style="margin:0">Conserva le stampe per <input id="archdays" type="number" min="0" step="1" style="width:60px"> giorni</label><span class="hint">0 = per sempre</span></div>
+</div>
 <div class="card"><h2>Consumi per commessa</h2>
   <div id="reg"></div>
   <div class="row" style="margin-top:12px"><button class="btn small" onclick="post('/api/reveal',{})">Mostra il file CSV nel Finder</button>
@@ -292,6 +301,9 @@ body:not(.fogli) .fogli-only{display:none}
     <label>Margine del foglio <input class="pcfg" data-k="sheet_margin" type="number" step="0.5"> mm</label><br>
     <label>Costo a foglio <input class="pcfg" data-k="costo_foglio" type="number" step="0.01"> €</label>
   </div>
+  <label>Resa del colore <select class="pcfg" data-k="intent"><option value="">automatica (stampante)</option><option value="perceptual">percettiva (foto, render)</option>
+    <option value="relative">colorimetrica relativa (colori aziendali, tavole)</option><option value="saturation">saturazione (grafici, schemi)</option>
+    <option value="absolute">colorimetrica assoluta (prove colore)</option></select></label><br>
   <label>Indirizzo IP <input class="pcfg" data-k="printer_host" type="text" placeholder="automatico"></label>
   <div class="hint" style="margin-bottom:10px">Serve solo per leggere inchiostri e stato. Lo trovi sul pannello della stampante, nelle impostazioni di rete.</div>
   <label style="display:flex">Opzioni driver aggiuntive <input class="pcfg" data-k="extra" type="text" style="flex:1" placeholder="es. HPPaperType=Bond"></label>
@@ -362,12 +374,14 @@ $('cfgp').onchange=showCfg;
 Array.prototype.forEach.call(document.querySelectorAll('.pcfg'),function(e){e.addEventListener('change',function(){
   var v={},k=e.getAttribute('data-k');v[k]=e.type=='number'?parseFloat(e.value||0):e.value;saveCfg($('cfgp').value,v)})});
 function showPtype(){var c=PCFG[$('printer').value]||{type:'rotolo',paper:'auto'};
-  $('nup').value=String(c.nup||1);$('sides').value=c.sides||'one-sided';
+  $('nup').value=String(c.nup||1);$('sides').value=c.sides||'one-sided';$('tile').checked=!!c.tile;$('overlap').value=(c.overlap==null?10:c.overlap);
   $('ptype').value=c.type;$('paper').value=c.paper;document.body.classList.toggle('fogli',c.type=='fogli');
   $('prevtitle').textContent=c.type=='fogli'?'Anteprima dei fogli':'Anteprima sul rotolo'}
 function savePtype(){var p=$('printer').value;saveCfg(p,{type:$('ptype').value,paper:$('paper').value})}
 $('ptype').onchange=savePtype;$('paper').onchange=savePtype;
 $('nup').onchange=function(){saveCfg($('printer').value,{nup:parseInt(this.value)})};
+$('tile').onchange=function(){saveCfg($('printer').value,{tile:this.checked})};
+$('overlap').onchange=function(){saveCfg($('printer').value,{overlap:parseFloat(this.value)||0})};
 $('sides').onchange=function(){saveCfg($('printer').value,{sides:this.value})};
 $('printer').addEventListener('change',function(){$('cfgp').value=$('printer').value;showCfg();showPtype();loadDriver();stato(true)});
 function onOpt(){S=readOpts();$('drypill').classList.toggle('off',!S.dry_run);post('/api/settings',S);relayout()}
@@ -406,7 +420,11 @@ window.__images=function(info){
   function opts(list,cur){return list.map(function(v){var val=Array.isArray(v)?v[0]:v,lab=Array.isArray(v)?v[1]:v;return '<option value="'+val+'"'+(val==cur?' selected':'')+'>'+lab+'</option>'}).join('')}
   bg.innerHTML='<div class="box"><div class="msg"><b>Impaginare '+info.count+' immagin'+(info.count==1?'e':'i')+'?</b></div>'+
     '<div class="names">'+info.names.map(esc).join(' · ')+(info.count>info.names.length?' …':'')+'</div>'+
-    '<div class="frm"><span>Immagini per pagina</span><select id="ip_per">'+opts([1,2,3,4,6,8,9,12,16,20,24],def)+'</select>'+
+    '<div class="frm"><span>Modello</span><select id="ip_tpl">'+opts([['griglia','Griglia semplice'],['presentazione','Presentazione: una grande e le altre a lato'],['cartiglio','Tavola con cartiglio a destra']],'griglia')+'</select>'+
+    '<span class="tpl">Titolo</span><input class="tpl" id="ip_tit" type="text" placeholder="es. Viste del soggiorno">'+
+    '<span class="tpl">Progetto</span><input class="tpl" id="ip_prj" type="text">'+
+    '<span class="tpl">Logo</span><select class="tpl" id="ip_logo">'+opts([['Logo-signorotto','Signorotto + Partners'],['Logo-superconnective','Super Connective'],['Logo-eightoclock',"eight o' clock"],['none','Nessuno']],(SETTINGS&&SETTINGS.logo)||'Logo-signorotto')+'</select>'+
+    '<span class="perp">Immagini per pagina</span><select class="perp" id="ip_per">'+opts([1,2,3,4,6,8,9,12,16,20,24],def)+'</select>'+
     '<span>Formato pagina</span><select id="ip_fmt">'+opts(['A4','A3','A2','A1','A0'],'A4')+'</select>'+
     '<span>Orientamento</span><select id="ip_or">'+opts([['auto','Automatico (immagini più grandi)'],['verticale','Verticale'],['orizzontale','Orizzontale']],'auto')+'</select>'+
     '<span>Margine</span><span><input id="ip_mar" type="number" value="10" min="0" step="1"> mm</span>'+
@@ -414,10 +432,17 @@ window.__images=function(info){
     '<div class="bt"><button class="btn c">Annulla</button><button class="btn pri k">Crea le pagine</button></div></div>';
   document.body.appendChild(bg);
   function g(id){return bg.querySelector('#'+id)}
+  g('ip_prj').value=$('commessa').value;
+  function tpl(){var t=g('ip_tpl').value;
+    Array.prototype.forEach.call(bg.querySelectorAll('.tpl'),function(e){e.style.display=t=='griglia'?'none':''});
+    Array.prototype.forEach.call(bg.querySelectorAll('.perp'),function(e){e.style.display=t=='presentazione'?'none':''});
+    if(t!='griglia'&&g('ip_fmt').value=='A4')g('ip_fmt').value='A3';if(t!='griglia'&&g('ip_or').value=='auto')g('ip_or').value='orizzontale'}
+  g('ip_tpl').onchange=tpl;tpl();
   bg.querySelector('.c').onclick=function(){document.body.removeChild(bg)};
   bg.querySelector('.k').onclick=function(){
     var d={token:info.token,per:parseInt(g('ip_per').value),format:g('ip_fmt').value,orient:g('ip_or').value,
-           margin:parseFloat(g('ip_mar').value)||0,gap:5,captions:g('ip_cap').checked};
+           margin:parseFloat(g('ip_mar').value)||0,gap:5,captions:g('ip_cap').checked,
+           template:g('ip_tpl').value,title:g('ip_tit').value,project:g('ip_prj').value,logo:g('ip_logo').value};
     bg.querySelector('.box').innerHTML='<div class="msg">Impaginazione delle immagini…</div>';
     call('/api/images',d).then(function(r){document.body.removeChild(bg);window.__added(r)});
   };
@@ -559,16 +584,20 @@ function drawSheets(sheets){
     var W=roll*k,H=sh.length*k,g='';
     g+='<rect x="0" y="0" width="'+W+'" height="'+H+'" style="fill:var(--roll)"/>';
     g+='<rect x="0" y="0" width="'+sh.across*k+'" height="'+H+'" style="fill:#fff;stroke:var(--faint)" stroke-width="1"/>';
-    sh.places.forEach(function(p){
+    var gray=sh.color=='monochrome'?' style="filter:grayscale(1)"':'';
+    sh.places.forEach(function(p,pi){
       var x=p.x*k,y=p.y*k,w=p.w*k,h=p.h*k,href='/thumb/'+p.file+'/'+p.page+'.png';
+      var cid='c'+i+'_'+pi,clipA='',clipDef='';
+      if(p.clip){clipDef='<clipPath id="'+cid+'"><rect x="'+p.clip[0]*k+'" y="'+p.clip[1]*k+'" width="'+p.clip[2]*k+'" height="'+p.clip[3]*k+'"/></clipPath>';clipA=' clip-path="url(#'+cid+')"'}
       var A=((p.urot||0)-(p.rot?90:0)+360)%360, iw=A%180?h:w, ih=A%180?w:h;
       var img='<g transform="translate('+(x+w/2)+','+(y+h/2)+') rotate('+A+') scale('+(p.mh?-1:1)+','+(p.mv?-1:1)+')"><image xlink:href="'+href+'" href="'+href+'" x="'+(-iw/2)+'" y="'+(-ih/2)+'" width="'+iw+'" height="'+ih+'" preserveAspectRatio="xMidYMid meet"/></g>';
-      g+='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" style="fill:#f4f4f4"/>'+img+
-         '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" style="fill:none;stroke:#1d1d1b" stroke-width="1"><title>'+esc(p.name)+' p.'+p.page+'</title></rect>'+
-         '<text x="'+(x+3)+'" y="'+(y+12)+'" font-size="9.5" font-weight="500" letter-spacing=".5" style="fill:#1d1d1b">'+esc(p.fmt)+'</text>';
+      g+=clipDef+'<g'+clipA+'><g'+gray+'><rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" style="fill:#f4f4f4"/>'+img+'</g>'+
+         '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" style="fill:none;stroke:#1d1d1b" stroke-width="1"><title>'+esc(p.name)+' p.'+p.page+'</title></rect></g>'+
+         (p.clip?'<text x="'+(p.clip[0]*k+3)+'" y="'+(p.clip[1]*k+11)+'" font-size="8.5" style="fill:#1d1d1b">'+esc(p.tile)+'</text>'
+                :'<text x="'+(x+3)+'" y="'+(y+12)+'" font-size="9.5" font-weight="500" letter-spacing=".5" style="fill:#1d1d1b">'+esc(p.fmt)+'</text>');
     });
     return '<div class="sheet"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">'+g+'</svg>'+
-      '<div class="cap">Foglio '+(i+1)+' · '+(sh.paper?sh.paper+' · ':'')+num(sh.across)+' × '+num(sh.length)+' mm'+(sh.copies>1?' · ×'+sh.copies:'')+'</div></div>';
+      '<div class="cap">Foglio '+(i+1)+' · '+(sh.paper?sh.paper+' · ':'')+num(sh.across)+' × '+num(sh.length)+' mm'+(sh.copies>1?' · ×'+sh.copies:'')+(sh.color=='monochrome'?' · grigi':'')+'</div></div>';
   }).join('');
 }
 
@@ -594,7 +623,9 @@ function invia(sel){
   JOB=null;progErr([]);$('out').style.display='none';
   $('prog-cancel').style.display=S.dry_run?'none':'';
   prog('Preparazione dei fogli…','',0,'');
-  post('/api/print',{settings:S,items:sel,commessa:$('commessa').value}).then(function(r){
+  post('/api/print',{settings:S,items:sel,commessa:$('commessa').value}).then(dopoInvio);
+}
+function dopoInvio(r){
     $('out').textContent=r.error?('ERRORE: '+r.error):r.log;
     if(r.error){prog('Stampa non riuscita','',1,'err');progErr([{text:r.error,error:true}]);$('prog-cancel').style.display='none';return}
     if(S.dry_run){prog('Modalità prova: nessun foglio inviato','vedi i comandi in «Dettagli»',1,'ok');$('out').style.display='block';return}
@@ -604,7 +635,6 @@ function invia(sel){
     prog('Inviati '+JOB.ids.length+' fogli a «'+JOB.printer+'»','in attesa della stampante',0.4,'');
     seguiStampa();JOB.timer=setInterval(seguiStampa,3000);
     setTimeout(function(){stato(true)},3000);
-  });
 }
 function seguiStampa(){
   if(!JOB)return;var j=JOB;
@@ -666,7 +696,35 @@ function annulla(id){dlg('Annullare il lavoro '+id+'?',{cancel:true,ok:'Annulla 
 setInterval(function(){if(!document.hidden)stato(true)},30000);
 
 // ---------- registro
+function archivio(){
+  $('archdays').value=(SETTINGS.archive_days==null?60:SETTINGS.archive_days);
+  api('/api/archive').then(function(r){
+    if(!r.length){$('arch').innerHTML='<span class="hint">Ancora nessuna stampa archiviata.</span>';return}
+    $('arch').innerHTML='<table><tr><th>Data</th><th>Commessa</th><th>Tavole</th><th>Stampante</th><th class="n">Fogli</th><th></th></tr>'+
+      r.map(function(a){var t=(a.tavole||[]);return '<tr><td>'+esc(a.date||'')+'</td><td>'+esc(a.commessa||'—')+'</td><td title="'+esc(t.join(', '))+'">'+
+        esc(t.slice(0,3).join(', '))+(t.length>3?' e altre '+(t.length-3):'')+'</td><td>'+esc(a.printer||'')+'</td><td class="n">'+(a.fogli||'')+'</td>'+
+        '<td style="white-space:nowrap"><button class="btn small" onclick="ristampa(\''+a.id+'\',\''+esc(a.printer||'')+'\')">Ristampa</button> '+
+        '<button class="btn small" onclick="call(\'/api/archive_open\',{id:\''+a.id+'\'})">Apri</button> '+
+        '<button class="x" title="Elimina dall\'archivio" onclick="eliminaArch(\''+a.id+'\')">×</button></td></tr>'}).join('')+'</table>';
+  });
+}
+$('archdays').onchange=function(){var v=parseInt(this.value);if(isNaN(v)||v<0)v=60;SETTINGS.archive_days=v;post('/api/settings',{archive_days:v})};
+function eliminaArch(id){dlg('Eliminare questa stampa dall\'archivio?',{cancel:true,ok:'Elimina'}).then(function(ok){if(ok)post('/api/archive_delete',{id:id}).then(archivio)})}
+function ristampa(id,pr){
+  var bg=document.createElement('div');bg.className='modal';
+  bg.innerHTML='<div class="box"><div class="msg"><b>Ristampa identica</b></div><div class="frm"><span>Stampante</span><select id="rp">'+$('printer').innerHTML+'</select></div>'+
+    '<div class="hint" style="margin:-8px 0 14px">Stessi fogli e stesse opzioni della stampa originale.</div>'+
+    '<div class="bt"><button class="btn c">Annulla</button><button class="btn pri k">Ristampa</button></div></div>';
+  document.body.appendChild(bg);var s=bg.querySelector('#rp');if(pr)s.value=pr;
+  bg.querySelector('.c').onclick=function(){document.body.removeChild(bg)};
+  bg.querySelector('.k').onclick=function(){var p=s.value;document.body.removeChild(bg);
+    document.querySelector('nav button[data-t=stampa]').click();
+    if(JOB&&JOB.timer)clearInterval(JOB.timer);JOB=null;progErr([]);$('out').style.display='none';$('prog-cancel').style.display='';
+    prog('Ristampa in corso…','',0.2,'');
+    var keep=S.dry_run;S.dry_run=false;post('/api/reprint',{id:id,printer:p}).then(function(r){dopoInvio(r);S.dry_run=keep})};
+}
 function registro(){
+  archivio();
   api('/api/registro').then(function(r){
     if(!r.length){$('reg').innerHTML='<span class="hint">Nessuna stampa registrata.</span>';return}
     var t={tavole:0,mq:0,metri:0,costo:0};

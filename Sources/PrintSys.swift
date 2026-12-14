@@ -166,6 +166,8 @@ enum PrintSys {
             let s = dstr(v)
             if !s.isEmpty && k.range(of: "^[A-Za-z0-9_.\\-]+$", options: .regularExpression) != nil { a += ["-o", "\(k)=\(s)"] }
         }
+        let intent = dstr(st["intent"])
+        if !intent.isEmpty { a += ["-o", "print-rendering-intent=" + intent] }
         let sides = dstr(st["sides"])
         if !paper.isEmpty && !sides.isEmpty && sides != "one-sided" { a += ["-o", "sides=" + sides] }
         if copies > 1 && !paper.isEmpty { a += ["-o", "collate=true"] }

@@ -164,6 +164,13 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
         case "/api/apri":
             if let u = URL(string: dstr(data["url"])) { NSWorkspace.shared.open(u) }
             reply(id, ["ok": true]); return
+        case "/api/archive_open":
+            let aid = dstr(data["id"])
+            let dir = Api.shared.archiveDir.appendingPathComponent(aid)
+            if aid.range(of: "^[A-Za-z0-9_\\-]+$", options: .regularExpression) != nil, FileManager.default.fileExists(atPath: dir.path) {
+                NSWorkspace.shared.open(dir)
+            }
+            reply(id, ["ok": true]); return
         case "/api/reveal":
             let log = Api.shared.logURL
             if FileManager.default.fileExists(atPath: log.path) {
@@ -186,6 +193,10 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
             o.margin = dnum(data["margin"], 10)
             o.gap = dnum(data["gap"], 5)
             o.captions = dbool(data["captions"])
+            o.template = dstr(data["template"], "griglia")
+            o.title = dstr(data["title"])
+            o.project = dstr(data["project"])
+            o.logo = dstr(data["logo"], dstr(Api.shared.settings()["logo"], "Logo-signorotto"))
             work.async {
                 var res: [String: Any]
                 do {
