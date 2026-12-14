@@ -38,6 +38,17 @@ jobs:
         run: |
           "/tmp/check/Print+.app/Contents/MacOS/PrintPlus" --selftest "$RUNNER_TEMP/selftest"
 
+      - name: Salva le immagini dell'autotest nel ramo selftest
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/selftest" || exit 0
+          rm -f *.pdf
+          git init -q -b selftest
+          git -c user.name=ci -c user.email=ci@local add -A
+          git -c user.name=ci -c user.email=ci@local commit -q -m "autotest run ${{ github.run_number }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" selftest
+        continue-on-error: true
+
       - name: Carica le immagini dell'autotest
         if: always()
         uses: actions/upload-artifact@v4
