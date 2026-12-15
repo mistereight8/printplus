@@ -88,7 +88,9 @@ enum SelfTest {
             ("16_correzione_colore", ["nesting": false, "orient": "pdf"],
              [["file": id, "page": 1, "copies": 1, "scale": "pct:50", "rot": 0, "adj": [0.15, 1.3, 0.4]]]),
             ("20_come_immagine", ["nesting": false, "orient": "pdf"],
-             [["file": id, "page": 1, "copies": 1, "scale": "pct:50", "rot": 0, "raster": true]]),
+             [["file": id, "page": 1, "copies": 1, "scale": "pct:50", "rot": 0, "raster": true],
+              ["file": id, "page": 4, "copies": 1, "scale": "pct:50", "rot": 0, "raster": true],
+              ["file": id, "page": 4, "copies": 1, "scale": "pct:50", "rot": 0]]),
             ("04_rotazioni_specchi", ["nesting": false, "orient": "pdf"],
              items([1: ["rot": 90], 2: ["mh": true], 3: ["mv": true], 4: ["rot": 180, "mh": true], 5: ["scale": "fit:A3"]])),
         ]
@@ -111,6 +113,55 @@ enum SelfTest {
             try Composer.testSheet(to: t)
             render(t, prefix: out.appendingPathComponent("05_prova_orientamento"))
         } catch { print("ERRORE foglio di prova", error); fails += 1 }
+        // livelli nascosti (OCG) e confronto PDFKit / CoreGraphics
+        do {
+            let content = "/OC /oc1 BDC 0 0 0 rg 0 0 400 300 re f EMC 1 0 0 RG 4 w 20 20 m 380 280 l S\n"
+            let objs = ["<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[5 0 R]/D<</OFF[5 0 R]/Order[5 0 R]>>>>>>",
+                        "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+                        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 300]/Resources<</Properties<</oc1 5 0 R>>>>/Contents 4 0 R>>",
+                        "<</Length \(content.utf8.count)>>stream\n" + content + "endstream",
+                        "<</Type/OCG/Name(Sfondo)>>"]
+            var pdf = "%PDF-1.5\n", offs: [Int] = []
+            for (i, o) in objs.enumerated() { offs.append(pdf.utf8.count); pdf += "\(i + 1) 0 obj\n" + o + "\nendobj\n" }
+            let xref = pdf.utf8.count
+            pdf += "xref\n0 6\n0000000000 65535 f \n" + offs.map { String(format: "%010d 00000 n \n", $0) }.joined()
+            pdf += "trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n\(xref)\n%%EOF\n"
+            let u = out.appendingPathComponent("livelli.pdf")
+            try? pdf.data(using: .ascii)!.write(to: u)
+            if let f = LoadedPDF(url: u), let p = f.doc.page(at: 0), let cg = p.pageRef {
+                func px(_ img: CGImage?) -> Int {
+                    guard let img = img, let d = img.dataProvider?.data, let b = CFDataGetBytePtr(d) else { return -1 }
+                    let x = img.width / 8, y = img.height * 7 / 8
+                    return Int(b[y * img.bytesPerRow + x * (img.bitsPerPixel / 8)])
+                }
+                Composer.useKit = false
+                let old = px(Adjust.image(p, cg, adj: [], maxPx: 400))
+                Composer.useKit = true
+                let new = px(Adjust.image(p, cg, adj: [], maxPx: 400))
+                print("Livello nascosto: CoreGraphics \(old), PDFKit \(new) (255 = bianco)")
+                print("Controllo livelli:", Checks.check(f).map { dstr($0["text"]) })
+                if new < 200 { print("ERRORE: il livello nascosto viene stampato"); fails += 1 }
+            }
+            // stesse immagini con i due metodi sulle pagine di prova (anche ruotata)
+            if let f = api.files[id] {
+                for i in 0..<f.doc.pageCount {
+                    guard let p = f.doc.page(at: i), let cg = p.pageRef else { continue }
+                    Composer.useKit = false
+                    let a = Adjust.image(p, cg, adj: [], maxPx: 300)
+                    Composer.useKit = true
+                    let b = Adjust.image(p, cg, adj: [], maxPx: 300)
+                    var diff = 0.0, n = 0
+                    if let a = a, let b = b, let da = a.dataProvider?.data, let db = b.dataProvider?.data,
+                       let pa = CFDataGetBytePtr(da), let pb = CFDataGetBytePtr(db), a.width == b.width, a.height == b.height {
+                        let len = min(CFDataGetLength(da), CFDataGetLength(db))
+                        var j = 0; while j < len { diff += Double(abs(Int(pa[j]) - Int(pb[j]))); n += 1; j += 4 }
+                    }
+                    let m = n > 0 ? diff / Double(n) : 999
+                    print(String(format: "Pagina %d: differenza PDFKit/CG %.2f", i + 1, m))
+                    if m > 8 { print("ERRORE: PDFKit disegna la pagina in modo diverso"); fails += 1 }
+                }
+            }
+        }
         // varianti, rilegatura a libretto, origami, anteprima reale
         do {
             func H(_ p: String, _ d: [String: Any]) -> [String: Any] {

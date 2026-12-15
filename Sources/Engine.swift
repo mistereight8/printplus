@@ -23,7 +23,7 @@ enum Formats {
     static func classify(_ w: Double, _ h: Double) -> String {
         let a = min(w, h), b = max(w, h)
         for f in list where abs(a - f.1) <= tolerance && abs(b - f.2) <= tolerance { return f.0 }
-        return "fuori formato"
+        return "non UNI"
     }
 }
 
@@ -417,6 +417,17 @@ enum Composer {
     }
 
     /// Porta il contenuto della pagina in coordinate "come appare", origine 0,0.
+    /// Disegna la pagina nello spazio della pagina. Usa PDFKit, che rispetta i livelli (OCG) nascosti
+    /// come Anteprima; CGContext.drawPDFPage li disegna tutti (es. sfondi neri dei PDF di AutoCAD).
+    static var useKit = true
+    static func drawPage(_ ctx: CGContext, _ page: PDFPage, _ cg: CGPDFPage) {
+        guard useKit else { ctx.drawPDFPage(cg); return }
+        ctx.saveGState()
+        ctx.concatenate(displayTransform(page).inverted())
+        page.draw(with: .cropBox, to: ctx)
+        ctx.restoreGState()
+    }
+
     static func displayTransform(_ page: PDFPage) -> CGAffineTransform {
         let cb = page.bounds(for: .cropBox)
         let w = cb.width, h = cb.height
@@ -476,7 +487,7 @@ enum Composer {
             ctx.interpolationQuality = .high
             ctx.draw(img, in: page.bounds(for: .cropBox))
         } else {
-            ctx.drawPDFPage(cg)
+            Composer.drawPage(ctx, page, cg)
         }
         ctx.restoreGState()
         let ox = CGFloat(r.crop?.minX ?? 0), oy = CGFloat(r.crop?.minY ?? 0)
@@ -503,7 +514,7 @@ enum Composer {
             ctx.translateBy(x: -C.x, y: -C.y)
             ctx.concatenate(pre)
             ctx.clip(to: page.bounds(for: .cropBox))
-            ctx.drawPDFPage(cg)
+            Composer.drawPage(ctx, page, cg)
             ctx.restoreGState()
             ctx.saveGState()
             ctx.setStrokeColor(NSColor.black.cgColor); ctx.setLineWidth(1.2)

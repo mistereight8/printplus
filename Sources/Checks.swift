@@ -55,6 +55,13 @@ enum Checks {
                         "text": doc.allowsPrinting ? "PDF protetto: la stampa è permessa, ma alcune funzioni potrebbero non andare"
                                                    : "Il PDF non permette la stampa (protetto dall'autore)"])
         }
+        if let cat = doc.documentRef?.catalog, let oc = dict(cat, "OCProperties") {
+            var off: CGPDFArrayRef?
+            if let d = dict(oc, "D"), CGPDFDictionaryGetArray(d, "OFF", &off), let a = off, CGPDFArrayGetCount(a) > 0 {
+                out.append(["page": 0, "level": "warn",
+                            "text": "Il PDF ha \(CGPDFArrayGetCount(a)) livelli nascosti (es. sfondi di AutoCAD): Print+ li lascia nascosti come Anteprima"])
+            }
+        }
         var fonts = Set<String>()
         let n = min(doc.pageCount, 80)
         for i in 0..<n {
@@ -102,7 +109,7 @@ enum Checks {
             out.append(["page": 0, "level": "warn",
                         "text": "Font non incorporati (\(list)\(fonts.count > 6 ? "…" : "")): i testi potrebbero cambiare aspetto"])
         }
-        for (i, p) in f.pages.enumerated() where p.fmt == "fuori formato" && i < 80 {
+        for (i, p) in f.pages.enumerated() where p.fmt == "non UNI" && i < 80 {
             if max(p.w, p.h) > 1300 || min(p.w, p.h) > 914 {
                 out.append(["page": i + 1, "level": "warn", "text": String(format: "Formato molto grande (%.0f × %.0f mm)", p.w, p.h)])
             }

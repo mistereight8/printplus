@@ -586,7 +586,7 @@ function renderGrid(){
       g.list.map(function(k){var it=items[k];
         return '<div class="pcard'+(it.sel?' sel':'')+'" onclick="toggleItem('+k+')" title="'+esc(it.name)+' p.'+it.page+' — clic per scegliere">'+
           '<div class="pimg" ondblclick="event.stopPropagation();visore('+k+')"><img src="/thumb/'+it.file+'/'+it.page+'.png" style="'+tstyle(it)+'"></div>'+
-          '<div class="pcap"><span class="tag'+(it.fmt=='fuori formato'?' ff':'')+'">'+esc(it.fmt)+'</span>p.'+it.page+(it.copies>1?' · ×'+it.copies:'')+'</div>'+
+          '<div class="pcap"><span class="tag'++'">'+esc(it.fmt)+'</span>p.'+it.page+(it.copies>1?' · ×'+it.copies:'')+'</div>'+
           '<span class="pchk">'+(it.sel?'✓':'')+'</span></div>'}).join('')+'</div></div>'}).join('');
 }
 function renderItems(){
@@ -596,7 +596,7 @@ function renderItems(){
     return '<div class="item"><input type="checkbox" '+(it.sel?'checked':'')+' onchange="items['+k+'].sel=this.checked;renderItems();relayout()">'+
       '<img src="/thumb/'+it.file+'/'+it.page+'.png" title="Apri nel visore (zoom, misure, porzioni, dettagli)" ondblclick="visore('+k+')" style="cursor:zoom-in;'+(it.crop?'outline:1px dashed var(--ink);':'')+'transform:rotate('+it.rot+'deg) scale('+(it.mh?-1:1)+','+(it.mv?-1:1)+')" onerror="this.outerHTML=\'<div class=ph></div>\'">'+
       '<div><div class="nm">'+esc(it.name)+' <span class="meta">p.'+it.page+'</span></div>'+
-      '<div class="meta"><span class="tag'+(it.fmt=='fuori formato'?' ff':'')+'">'+esc(it.fmt)+'</span>'+(it.rot%180?num(it.h)+' × '+num(it.w):num(it.w)+' × '+num(it.h))+' mm'+(it.rot?' <span class="tag rot">'+it.rot+'°</span>':'')+(it.mh?' <span class="tag rot">specchio ⇋</span>':'')+(it.mv?' <span class="tag rot">specchio ⇅</span>':'')+(it.crop&&it.fmt!='porzione'?' <span class="tag rot">porzione</span>':'')+(it.adj?' <span class="tag rot">colore</span>':'')+(it.raster?' <span class="tag rot">come immagine</span>':'')+(it.quality?' <span class="tag rot">qualità '+({3:'bozza',4:'normale',5:'alta'}[it.quality]||it.quality)+'</span>':'')+((it.details||[]).length?' <span class="tag rot">'+it.details.length+' dettagl'+(it.details.length==1?'io':'i')+'</span>':'')+'</div></div>'+
+      '<div class="meta"><span class="tag'++'">'+esc(it.fmt)+'</span>'+(it.rot%180?num(it.h)+' × '+num(it.w):num(it.w)+' × '+num(it.h))+' mm'+(it.rot?' <span class="tag rot">'+it.rot+'°</span>':'')+(it.mh?' <span class="tag rot">specchio ⇋</span>':'')+(it.mv?' <span class="tag rot">specchio ⇅</span>':'')+(it.crop&&it.fmt!='porzione'?' <span class="tag rot">porzione</span>':'')+(it.adj?' <span class="tag rot">colore</span>':'')+(it.raster?' <span class="tag rot">come immagine</span>':'')+(it.quality?' <span class="tag rot">qualità '+({3:'bozza',4:'normale',5:'alta'}[it.quality]||it.quality)+'</span>':'')+((it.details||[]).length?' <span class="tag rot">'+it.details.length+' dettagl'+(it.details.length==1?'io':'i')+'</span>':'')+'</div></div>'+
       '<div class="ctl"><input type="number" min="1" value="'+it.copies+'" title="Copie" onchange="items['+k+'].copies=Math.max(1,parseInt(this.value)||1);relayout()">'+
       '<select onchange="setScale('+k+',this.value)">'+scaleOptions(it.scale)+'</select>'+
       '<select title="Rotazione" onchange="items['+k+'].rot=parseInt(this.value);renderItems();relayout()">'+[0,90,180,270].map(function(r){return '<option value="'+r+'"'+(it.rot==r?' selected':'')+'>'+(r==0?'0°':r==90?'90° ↻':r==180?'180°':'270° ↺')+'</option>'}).join('')+'</select>'+

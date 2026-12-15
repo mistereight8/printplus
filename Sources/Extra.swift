@@ -16,7 +16,7 @@ enum Adjust {
                                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         ctx.setFillColor(NSColor.white.cgColor); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
         ctx.scaleBy(x: k, y: k); ctx.translateBy(x: -cb.minX, y: -cb.minY)
-        ctx.drawPDFPage(cg)
+        Composer.drawPage(ctx, page, cg)
         guard let raw = ctx.makeImage() else { return nil }
         return apply(raw, adj)
     }
@@ -72,7 +72,7 @@ enum Extra {
         ctx.scaleBy(x: s, y: s)
         ctx.translateBy(x: -src.midX, y: -src.midY)
         ctx.concatenate(Composer.displayTransform(page))
-        ctx.drawPDFPage(cg)
+        Composer.drawPage(ctx, page, cg)
         ctx.restoreGState()
     }
 
