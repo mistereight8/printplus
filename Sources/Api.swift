@@ -277,6 +277,16 @@ final class Api {
             if dbool(it["fold"]) { key += ":f" }
             let raster = dbool(it["raster"])
             if raster { key += ":r" }
+            func rect(_ v: Any?) -> CGRect? {
+                guard let c = v as? [Any], c.count == 4 else { return nil }
+                return CGRect(x: dnum(c[0]), y: dnum(c[1]), width: dnum(c[2]), height: dnum(c[3]))
+            }
+            let reg = rect(it["reg"])
+            let zones = ((it["zones"] as? [Any]) ?? []).compactMap { rect($0) }
+            let dscale = dnum(it["dscale"])
+            if let g = reg { key += ":g\(g.minX),\(g.minY),\(g.width),\(g.height)" }
+            if !zones.isEmpty { key += ":z" + zones.map { "\($0.minX),\($0.minY),\($0.width),\($0.height)" }.joined(separator: ";") }
+            if dscale > 0 { key += ":d\(dscale)" }
             var adj: [Double] = []
             if let a = it["adj"] as? [Any], a.count >= 2 {
                 adj = a.map { dnum($0) }
@@ -286,7 +296,7 @@ final class Api {
             key += ":n\(n)"
             refs[key] = Ref(file: f, page: idx, w: cw, h: ch, fmt: crop == nil ? pg.fmt : "porzione", urot: urot, mh: mh, mv: mv,
                             bw: e.bw, bh: e.bh, s: e.s, ox: e.ox, oy: e.oy, scale: scale, pw: pg.w, ph: pg.h,
-                            crop: crop, details: dets, fold: dbool(it["fold"]), number: "TAV. \(n + 1)/\(items.count)", adj: adj, raster: raster)
+                            crop: crop, details: dets, fold: dbool(it["fold"]), number: "TAV. \(n + 1)/\(items.count)", adj: adj, raster: raster, reg: reg, zones: zones, dscale: dscale)
             pieces.append(Piece(ref: key, bw: e.bw, bh: e.bh, copies: max(1, Int(dnum(it["copies"], 1))),
                                 name: "\(f.name) p.\(idx + 1)"))
         }
@@ -338,6 +348,15 @@ final class Api {
 
     /// Fogli disposti a mano (trascinati nell'anteprima) oppure impaginazione automatica.
     func sheetsFor(_ pieces: [Piece], _ refs: [String: Ref], _ st: [String: Any], _ data: [String: Any]) throws -> [Sheet] {
+        var out = try sheetsForRaw(pieces, refs, st, data)
+        // striscia di controllo scala: 14 mm in più in fondo ai fogli del rotolo
+        if dbool(st["scaleguard"]) && dstr(st["ptype"]) != "fogli" {
+            for i in out.indices where out[i].paper.isEmpty { out[i].length += 14 }
+        }
+        return out
+    }
+
+    func sheetsForRaw(_ pieces: [Piece], _ refs: [String: Ref], _ st: [String: Any], _ data: [String: Any]) throws -> [Sheet] {
         let pr = dstr(st["printer"])
         let man = ((data["manual"] as? [[String: Any]]) ?? []).filter { dstr($0["printer"]) == pr }
         if man.isEmpty { return try Layout.layout(pieces, st) }
@@ -525,6 +544,45 @@ final class Api {
             }
             var r = addFile(url, name: dbool((data["options"] as? [String: Any])?["booklet"]) ? "Libretto.pdf" : "Fascicolo.pdf"); r["n"] = n
             return r
+
+        case "/api/smartproof":
+            let items = (data["items"] as? [[String: Any]]) ?? []
+            guard let first = items.first else { throw LayoutError(message: "nessuna tavola") }
+            let st = merged(data)
+            let url = outDir.appendingPathComponent("prova_A4_\(stamp()).pdf")
+            let (zones, name): ([[String: Any]], String) = try pdfQueue.sync {
+                let (refs, _) = try self.refs([first], st)
+                guard let r = refs.values.first else { throw LayoutError(message: "tavola non trovata") }
+                return (try SmartProof.build(r, to: url), "Prova A4 – \(r.file.name) p.\(r.page + 1).pdf")
+            }
+            var r = addFile(url, name: name); r["zones"] = zones
+            return r
+
+        case "/api/magic":
+            let url = outDir.appendingPathComponent("magic_\(stamp()).pdf")
+            let n: Int = try pdfQueue.sync {
+                var els: [Magic.El] = []
+                for it in (data["items"] as? [[String: Any]]) ?? [] {
+                    guard let f = self.files[dstr(it["file"])] else { continue }
+                    let idx = Int(dnum(it["page"], 1)) - 1
+                    guard let p = f.doc.page(at: idx), idx < f.pages.count else { continue }
+                    var crop: CGRect? = nil
+                    if let c = it["crop"] as? [Any], c.count == 4 { crop = CGRect(x: dnum(c[0]), y: dnum(c[1]), width: dnum(c[2]), height: dnum(c[3])) }
+                    let w = crop.map { Double($0.width) } ?? f.pages[idx].w, h = crop.map { Double($0.height) } ?? f.pages[idx].h
+                    els.append(Magic.El(page: p, crop: crop, aspect: w / max(1, h), colour: Thumbs.isColor(f, page: idx), name: f.name))
+                }
+                let o = (data["options"] as? [String: Any]) ?? [:]
+                return try Magic.build(els, format: dstr(o["format"], "A1"), landscape: dstr(o["orient"], "orizzontale") != "verticale",
+                                       title: dstr(o["title"]), project: dstr(o["project"]), logo: dstr(o["logo"], dstr(settings()["logo"], "Logo-signorotto")), to: url)
+            }
+            var r = addFile(url, name: "Magic Layout.pdf"); r["n"] = n
+            return r
+
+        case "/api/xray":
+            return pdfQueue.sync { () -> [String: Any] in
+                guard let f = self.files[dstr(data["file"])], let p = f.doc.page(at: Int(dnum(data["page"], 1)) - 1) else { return ["error": "pagina non trovata"] }
+                return XRay.scan(p)
+            }
 
         case "/api/origami":
             let m = dstr(data["model"], "gru")

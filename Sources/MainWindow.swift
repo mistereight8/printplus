@@ -202,13 +202,20 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
             o.title = dstr(data["title"])
             o.project = dstr(data["project"])
             o.logo = dstr(data["logo"], dstr(Api.shared.settings()["logo"], "Logo-signorotto"))
+            let scanColour = dbool(data["scan_colour"])
             work.async {
                 var res: [String: Any]
                 do {
                     let f = DateFormatter(); f.dateFormat = "HHmmss"
                     let out = Api.shared.outDir.appendingPathComponent("Immagini \(urls.count) - \(o.perPage) per \(o.format) \(f.string(from: Date())).pdf")
-                    _ = try ImageSheet.build(urls, o, to: out)
-                    res = Api.shared.addFile(out)
+                    if o.template == "scanner" {
+                        let (n, notes, dir) = try Scanner.build(urls, paper: o.format, colour: scanColour, to: out)
+                        res = Api.shared.addFile(out, name: "Scansione \(n == 1 ? "" : "(\(n)) ")\(f.string(from: Date())).pdf")
+                        res["scan"] = ["n": n, "notes": notes, "dir": dir.path]
+                    } else {
+                        _ = try ImageSheet.build(urls, o, to: out)
+                        res = Api.shared.addFile(out)
+                    }
                 } catch let e as LayoutError {
                     res = ["error": e.message]
                 } catch {

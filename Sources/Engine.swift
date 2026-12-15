@@ -132,6 +132,18 @@ struct Ref {
     var number: String = ""     // numerazione "Tav. 3/12"
     var adj: [Double] = []      // luminosità, contrasto, saturazione (vuoto = nessuna correzione)
     var raster: Bool = false    // stampa come immagine: appiattisce trasparenze e fusioni
+    var reg: CGRect? = nil      // stampa sostitutiva: zona da sostituire (mm pagina); il resto della porzione è sovrapposizione
+    var zones: [CGRect] = []    // stampa selettiva: solo queste zone a colori, il resto in grigio
+    var dscale: Double = 0      // scala del disegno nel PDF (1:N), se indicata
+
+    /// Scala di stampa 1:N, se nota
+    var printScale: Double {
+        if scale.hasPrefix("arch:") || scale.hasPrefix("cal:") {
+            let p = scale.split(separator: ":")
+            if p.count == 3 { return Double(scale.hasPrefix("arch:") ? p[2] : p[1]) ?? 0 }
+        }
+        return dscale > 0 && s > 0 ? dscale / s : 0
+    }
 }
 
 /// Dettaglio a lente: cerchio (cx, cy, r) della pagina ingrandito k volte con centro in (tx, ty). Misure in mm dalla pagina.
@@ -484,7 +496,10 @@ enum Composer {
         ctx.saveGState()
         ctx.concatenate(pre)
         ctx.clip(to: page.bounds(for: .cropBox))
-        if !r.adj.isEmpty || r.raster, let img = Adjust.image(page, cg, adj: r.adj.isEmpty ? [] : r.adj, maxPx: 9000, dpi: r.raster ? 300 : 200) {
+        if !r.zones.isEmpty, let img = Adjust.image(page, cg, adj: [0, 1, 0], maxPx: 9000, dpi: 300) {
+            ctx.interpolationQuality = .high
+            ctx.draw(img, in: page.bounds(for: .cropBox))      // tutto in grigio…
+        } else if !r.adj.isEmpty || r.raster, let img = Adjust.image(page, cg, adj: r.adj.isEmpty ? [] : r.adj, maxPx: 9000, dpi: r.raster ? 300 : 200) {
             ctx.interpolationQuality = .high
             ctx.draw(img, in: page.bounds(for: .cropBox))
         } else {
@@ -492,6 +507,16 @@ enum Composer {
         }
         ctx.restoreGState()
         let ox = CGFloat(r.crop?.minX ?? 0), oy = CGFloat(r.crop?.minY ?? 0)
+        func box(_ z: CGRect) -> CGRect { CGRect(x: (z.minX - ox) * MM, y: H1 - (z.maxY - oy) * MM, width: z.width * MM, height: z.height * MM) }
+        for z in r.zones {                                     // …e le zone scelte a colori, vettoriali
+            ctx.saveGState()
+            ctx.clip(to: box(z))
+            ctx.concatenate(pre)
+            ctx.setFillColor(NSColor.white.cgColor); ctx.fill(page.bounds(for: .cropBox))
+            Composer.drawPage(ctx, page, cg)
+            ctx.restoreGState()
+        }
+        if let g = r.reg { drawRegistration(ctx, box(g), r) }
         for d in r.details {
             let C = CGPoint(x: (CGFloat(d.cx) - ox) * MM, y: H1 - (CGFloat(d.cy) - oy) * MM)
             let T = CGPoint(x: (CGFloat(d.tx) - ox) * MM, y: H1 - (CGFloat(d.ty) - oy) * MM)
@@ -631,6 +656,91 @@ enum Composer {
         return String(format: "RIDOTTA AL %.0f%% — NON IN SCALA", r.s * 100)
     }
 
+    /// Stampa sostitutiva: linea di taglio sulla zona da sostituire e crocini di registro sugli angoli.
+    static func drawRegistration(_ ctx: CGContext, _ b: CGRect, _ r: Ref) {
+        ctx.saveGState()
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.85, green: 0.2, blue: 0.1, alpha: 1).cgColor)
+        ctx.setLineWidth(0.35)
+        ctx.setLineDash(phase: 0, lengths: [4, 2.5])
+        ctx.stroke(b)
+        ctx.setLineDash(phase: 0, lengths: [])
+        let L: CGFloat = 4 * MM, R: CGFloat = 1.6 * MM
+        for p in [CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY), CGPoint(x: b.minX, y: b.maxY), CGPoint(x: b.maxX, y: b.maxY)] {
+            ctx.move(to: CGPoint(x: p.x - L, y: p.y)); ctx.addLine(to: CGPoint(x: p.x + L, y: p.y))
+            ctx.move(to: CGPoint(x: p.x, y: p.y - L)); ctx.addLine(to: CGPoint(x: p.x, y: p.y + L))
+            ctx.addEllipse(in: CGRect(x: p.x - R, y: p.y - R, width: 2 * R, height: 2 * R))
+        }
+        ctx.strokePath()
+        if let g = r.reg {
+            let t = String(format: "SOSTITUTIVA — zona x %.0f–%.0f, y %.0f–%.0f mm della tavola · taglia sul tratteggio oppure sovrapponi facendo coincidere i crocini",
+                           g.minX, g.maxX, g.minY, g.maxY)
+            drawText(ctx, t, at: CGPoint(x: b.minX, y: b.maxY + 1.5 * MM), size: 6, color: NSColor(calibratedRed: 0.85, green: 0.2, blue: 0.1, alpha: 1))
+        }
+        ctx.restoreGState()
+    }
+
+    /// Striscia di controllo della scala in fondo al foglio: barra di 100 mm e barre di scala delle tavole.
+    static func drawScaleGuard(_ ctx: CGContext, x0: CGFloat, y0: CGFloat, items: [(String, Double)]) {
+        ctx.saveGState()
+        ctx.setStrokeColor(NSColor.black.cgColor); ctx.setFillColor(NSColor.black.cgColor)
+        ctx.setLineWidth(0.25)
+        let L = 100 * MM, h: CGFloat = 2.5 * MM
+        ctx.stroke(CGRect(x: x0, y: y0, width: L, height: h))
+        for i in 0...100 {
+            let x = x0 + CGFloat(i) * MM
+            let t: CGFloat = i % 10 == 0 ? h : (i % 5 == 0 ? h * 0.65 : h * 0.4)
+            ctx.move(to: CGPoint(x: x, y: y0)); ctx.addLine(to: CGPoint(x: x, y: y0 + t))
+        }
+        ctx.strokePath()
+        for i in stride(from: 0, to: 100, by: 20) { ctx.fill(CGRect(x: x0 + CGFloat(i) * MM, y: y0 - 1 * MM, width: 10 * MM, height: 1 * MM)) }
+        drawText(ctx, "CONTROLLO SCALA: questa barra deve misurare esattamente 100 mm (±0,5). Se è diversa, la stampa è stata ridimensionata.",
+                 at: CGPoint(x: x0, y: y0 + h + 1.2 * MM), size: 6)
+        var x = x0 + L + 8 * MM
+        for (name, n) in items where n > 0 {
+            // barra di scala: 1, 5, 10 o 50 m a seconda della scala
+            let metres: Double = n <= 25 ? 1 : (n <= 100 ? 5 : (n <= 500 ? 10 : 50))
+            let len = CGFloat(metres * 1000 / n) * MM
+            ctx.stroke(CGRect(x: x, y: y0, width: len, height: 1.2 * MM))
+            for k in 0..<5 where k % 2 == 0 { ctx.fill(CGRect(x: x + len * CGFloat(k) / 5, y: y0, width: len / 5, height: 1.2 * MM)) }
+            drawText(ctx, "\(name) · 1:\(Int(n.rounded())) · \(Int(metres)) m", at: CGPoint(x: x, y: y0 + h + 1.2 * MM), size: 6)
+            x += max(len, textWidth("\(name) · 1:\(Int(n.rounded())) · \(Int(metres)) m", size: 6)) + 8 * MM
+        }
+        ctx.restoreGState()
+    }
+
+    /// Tagli a ghigliottina: scompone il foglio con tagli dritti da bordo a bordo e li numera nell'ordine.
+    static func guillotineCuts(_ places: [Place], W: Double, H: Double, gap: Double) -> (cuts: [(CGPoint, CGPoint)], ok: Bool) {
+        var cuts: [(CGPoint, CGPoint)] = []
+        var ok = true
+        func split(_ ps: [Place], _ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) {
+            if ps.count <= 1 { return }
+            // tagli orizzontali possibili: y tra due tavole che nessuna attraversa
+            let ys = Set(ps.map { $0.y + $0.h }).sorted()
+            for y in ys where y < y1 - 0.5 {
+                let above = ps.filter { $0.y + $0.h <= y + 0.01 }, below = ps.filter { $0.y >= y - 0.01 }
+                if !above.isEmpty && above.count + below.count == ps.count && !below.isEmpty {
+                    let cy = (y + (below.map { $0.y }.min() ?? y)) / 2
+                    cuts.append((CGPoint(x: x0, y: cy), CGPoint(x: x1, y: cy)))
+                    split(above, x0, y0, x1, cy); split(below, x0, cy, x1, y1)
+                    return
+                }
+            }
+            let xs = Set(ps.map { $0.x + $0.w }).sorted()
+            for x in xs where x < x1 - 0.5 {
+                let left = ps.filter { $0.x + $0.w <= x + 0.01 }, right = ps.filter { $0.x >= x - 0.01 }
+                if !left.isEmpty && left.count + right.count == ps.count && !right.isEmpty {
+                    let cx = (x + (right.map { $0.x }.min() ?? x)) / 2
+                    cuts.append((CGPoint(x: cx, y: y0), CGPoint(x: cx, y: y1)))
+                    split(left, x0, y0, cx, y1); split(right, cx, y0, x1, y1)
+                    return
+                }
+            }
+            ok = false
+        }
+        split(places, 0, 0, W, H)
+        return (cuts, ok)
+    }
+
     /// Timbro facoltativo sulla tavola: testo, data, scala. Disegnato nel verso di lettura della tavola.
     static func drawStamp(_ ctx: CGContext, _ r: Ref, _ pl: Place, sheetHeight H: CGFloat, _ st: [String: Any], date: String) {
         var lines: [String] = []
@@ -697,6 +807,8 @@ enum Composer {
         let df = DateFormatter(); df.dateFormat = "dd/MM/yyyy HH:mm"
         let stampDate = "STAMPATA IL " + df.string(from: Date())
         for sh in sheets {
+            let guard_ = dbool(st["scaleguard"])
+            let roll = dstr(st["ptype"]) != "fogli" && sh.paper.isEmpty
             let W = CGFloat(sh.across) * MM, H = CGFloat(sh.length) * MM
             var mb = CGRect(x: 0, y: 0, width: W, height: H)
             let info = [kCGPDFContextMediaBox as String: NSData(bytes: &mb, length: MemoryLayout<CGRect>.size)]
@@ -737,6 +849,31 @@ enum Composer {
                         ctx.restoreGState()
                     }
                 }
+            }
+            if dbool(st["guillotine"]) && sh.places.count > 1 && sh.places.allSatisfy({ $0.tile.isEmpty }) {
+                let (cuts, ok) = guillotineCuts(sh.places, W: sh.across, H: sh.length, gap: g)
+                ctx.saveGState()
+                ctx.setStrokeColor(NSColor(calibratedWhite: 0.45, alpha: 1).cgColor)
+                ctx.setLineWidth(0.25); ctx.setLineDash(phase: 0, lengths: [3, 2])
+                for (n, c) in cuts.enumerated() {
+                    let a = CGPoint(x: c.0.x * MM, y: H - c.0.y * MM), b = CGPoint(x: c.1.x * MM, y: H - c.1.y * MM)
+                    ctx.move(to: a); ctx.addLine(to: b); ctx.strokePath()
+                    let t = "✂\(n + 1)"
+                    let horizontal = abs(a.y - b.y) < 0.1
+                    drawText(ctx, t, at: horizontal ? CGPoint(x: a.x + 1.5 * MM, y: a.y + 0.6 * MM) : CGPoint(x: a.x + 0.8 * MM, y: a.y - 3.5 * MM), size: 6.5, bold: true,
+                             color: NSColor(calibratedWhite: 0.3, alpha: 1))
+                }
+                ctx.restoreGState()
+                if !ok { drawText(ctx, "Disposizione non tagliabile solo con tagli dritti: usa «Disponi a mano»", at: CGPoint(x: CGFloat(m) * MM, y: H - CGFloat(m) * MM + 1), size: 6) }
+            }
+            if guard_ {
+                let items: [(String, Double)] = sh.places.compactMap { pl in
+                    guard let r = refs[pl.ref], pl.tile.isEmpty else { return nil }
+                    return ("p.\(r.page + 1)", r.printScale)
+                }
+                var seen = Set<String>()
+                let uniq = items.filter { seen.insert("\($0.1)").inserted }
+                drawScaleGuard(ctx, x0: CGFloat(m + 2) * MM, y0: roll ? CGFloat(4) * MM : CGFloat(m + 1) * MM, items: uniq)
             }
             if dbool(st["label"]) {
                 var txt = label + "   " + names.joined(separator: ", ")

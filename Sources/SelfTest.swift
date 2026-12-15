@@ -91,6 +91,13 @@ enum SelfTest {
              [["file": id, "page": 1, "copies": 1, "scale": "pct:50", "rot": 0, "raster": true],
               ["file": id, "page": 4, "copies": 1, "scale": "pct:50", "rot": 0, "raster": true],
               ["file": id, "page": 4, "copies": 1, "scale": "pct:50", "rot": 0]]),
+            ("22_ghigliottina_controllo_scala", ["nesting": true, "orient": "verticale", "guillotine": true, "scaleguard": true],
+             [["file": id, "page": 2, "copies": 2, "scale": "pct:40", "rot": 0, "dscale": 100],
+              ["file": id, "page": 1, "copies": 1, "scale": "pct:25", "rot": 0, "dscale": 50],
+              ["file": id, "page": 5, "copies": 1, "scale": "pct:20", "rot": 0]]),
+            ("23_colore_selettivo_sostitutiva", ["nesting": false, "orient": "pdf"],
+             [["file": id, "page": 1, "copies": 1, "scale": "pct:50", "rot": 0, "zones": [[0, 0, 400, 300]]],
+              ["file": id, "page": 1, "copies": 1, "scale": "100", "rot": 0, "crop": [90, 90, 320, 220], "reg": [100, 100, 300, 200]]]),
             ("04_rotazioni_specchi", ["nesting": false, "orient": "pdf"],
              items([1: ["rot": 90], 2: ["mh": true], 3: ["mv": true], 4: ["rot": 180, "mh": true], 5: ["scale": "fit:A3"]])),
         ]
@@ -204,6 +211,25 @@ enum SelfTest {
                 }
                 PDFRepair.enabled = true
             } else { print("manca Tests/autocad_smask.pdf") }
+        }
+        // prova A4 intelligente, Magic Layout, X-Ray
+        do {
+            func H2(_ p: String, _ d: [String: Any]) -> [String: Any] {
+                do { return (try api.handle(p, d) as? [String: Any]) ?? [:] } catch let e as LayoutError { return ["error": e.message] } catch { return ["error": "\(error)"] }
+            }
+            let sp = H2("/api/smartproof", ["settings": ["ptype": "rotolo"], "items": [["file": id, "page": 1, "copies": 1, "scale": "100"]]])
+            print("Prova A4:", (sp["zones"] as? [[String: Any]])?.map { "\($0["kind"] ?? "")" } ?? sp)
+            if let u = api.files[dstr(sp["id"])]?.url { render(u, prefix: out.appendingPathComponent("24_prova_A4")) } else { fails += 1 }
+            let mg = H2("/api/magic", ["items": (1...5).map { ["file": id, "page": $0] }, "options": ["format": "A2", "title": "Concorso di prova", "project": "2026-14"]])
+            print("Magic Layout varianti:", mg["n"] ?? mg)
+            if let u = api.files[dstr(mg["id"])]?.url { render(u, prefix: out.appendingPathComponent("25_magic")) } else { fails += 1 }
+            let xr = H2("/api/xray", ["file": id, "page": 1])
+            print("X-Ray: immagini \((xr["images"] as? [Any])?.count ?? -1), testi \(xr["ntexts"] ?? -1), tracciati \(xr["paths"] ?? -1), font \(xr["fonts"] ?? "")")
+            if xr["paths"] == nil { fails += 1 }
+            if let fx2 = api.files.values.first(where: { $0.url.lastPathComponent.contains("autocad") }), let p = fx2.doc.page(at: 0) {
+                let x2 = XRay.scan(p)
+                print("X-Ray AutoCAD:", x2["images"] ?? "", "trasparenze", x2["transp"] ?? "")
+            }
         }
         // varianti, rilegatura a libretto, origami, anteprima reale
         do {
