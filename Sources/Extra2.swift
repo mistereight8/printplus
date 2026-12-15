@@ -342,6 +342,7 @@ final class XRay {
     var transparent: [CGRect] = []
     var alpha = false
     var depth = 0
+    var csStack: [CGPDFContentStreamRef] = []
     var toMM: (CGPoint) -> CGPoint = { $0 }
 
     static func scan(_ page: PDFPage) -> [String: Any] {
@@ -427,7 +428,7 @@ final class XRay {
                     }
                 }
                 x.depth += 1
-                let cs2 = CGPDFContentStreamCreateWithStream(st, has ? fr! : r, nil)
+                let cs2 = CGPDFContentStreamCreateWithStream(st, has ? fr! : r, x.csStack.last!)
                 x.run(cs2)
                 CGPDFContentStreamRelease(cs2)
                 x.depth -= 1
@@ -437,6 +438,8 @@ final class XRay {
             }
 
     func run(_ cs: CGPDFContentStreamRef) {
+        csStack.append(cs)
+        defer { _ = csStack.popLast() }
         guard let table = CGPDFOperatorTableCreate() else { return }
         CGPDFOperatorTableSetCallback(table, "q") { _, i in let x = XRay.me(i); x.stack.append(x.cur) }
         CGPDFOperatorTableSetCallback(table, "Q") { _, i in let x = XRay.me(i); if let t = x.stack.popLast() { x.cur = t } }
