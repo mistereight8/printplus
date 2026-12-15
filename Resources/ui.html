@@ -137,6 +137,22 @@ body:not(.fogli) .fogli-only{display:none}
 #nutria .nb:after{content:"";position:absolute;right:40px;bottom:-11px;width:18px;height:18px;background:#fffdf7;border-right:1.5px solid #1d1d1b;border-bottom:1.5px solid #1d1d1b;transform:rotate(45deg)}
 #nutria .nx{position:absolute;top:-8px;right:-8px;width:24px;height:24px;border-radius:50%;border:1px solid #1d1d1b;background:#fff;cursor:pointer;line-height:20px}
 @keyframes nwob{from{transform:rotate(-2deg)}to{transform:rotate(2deg) translateY(-3px)}}
+#god{position:fixed;top:0;left:0;right:0;bottom:0;z-index:1000;background:radial-gradient(ellipse at 50% 40%,#2a1a08 0%,#07050a 70%);opacity:0;transition:opacity .9s;overflow:hidden}
+#god.in{opacity:1}
+#god .gstars i{position:absolute;width:3px;height:3px;border-radius:50%;background:#ffe9b8;box-shadow:0 0 6px #ffb84d;animation:gtw 2.6s ease-in-out infinite alternate}
+@keyframes gtw{from{opacity:.15}to{opacity:1}}
+#god .gin{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:48px;padding:40px}
+#god .gimg{max-height:86vh;max-width:46vw;border-radius:6px;box-shadow:0 0 60px rgba(255,170,60,.55),0 0 160px rgba(255,140,30,.25);animation:gglow 3s ease-in-out infinite alternate;transform:scale(.92);transition:transform 1.2s}
+#god.in .gimg{transform:scale(1)}
+#god.n999 .gimg{max-width:58vw}
+@keyframes gglow{from{box-shadow:0 0 40px rgba(255,170,60,.45),0 0 120px rgba(255,140,30,.2)}to{box-shadow:0 0 80px rgba(255,190,90,.75),0 0 200px rgba(255,140,30,.35)}}
+#god .gtx{max-width:380px;color:#f6e7c8}
+#god .gk{font:700 13px var(--sans,inherit);letter-spacing:.5em;color:#ffb84d;margin-bottom:18px}
+#god .gt{font:italic 400 30px/1.2 "Didot","Bodoni 72","Times New Roman",serif}
+#god .gs{margin-top:14px;font-size:14px;line-height:1.5;color:#d9c7a4}
+#god .gcount{font:700 110px/1 "Didot","Times New Roman",serif;color:#ffcf73;text-shadow:0 0 30px rgba(255,170,60,.8)}
+#god button{margin:26px 10px 0 0;background:transparent;color:#ffcf73;border:1px solid rgba(255,207,115,.6);padding:10px 18px;font:13px var(--sans,inherit);cursor:pointer}
+#god button.gb{background:#ffcf73;color:#1d1408;border-color:#ffcf73}
 #horror{position:fixed;top:0;left:0;right:0;bottom:0;z-index:999;pointer-events:auto}
 #horror canvas{position:absolute;top:0;left:0;width:100%;height:100%}
 #horror .hz{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;transition:opacity 1.4s;text-align:center;padding:40px}
@@ -1472,7 +1488,8 @@ var NUTRIA_I=Math.floor(Math.random()*NUTRIA.length);
 var NUTRIA_CARTA={
   inceppata:['La carta si è inceppata. Sono io. Sono incastrata qui dentro.','Apri lo sportello piano: ho gli occhiali.','Non tirare la carta di forza: ci sono anch\'io attaccata.'],
   finita:['La carta è finita. Ammetto tutto: me la sono mangiata.','Carta esaurita. Era una pianta 1:100, molto saporita.','Metti un rotolo nuovo. Prometto di non toccarlo. Forse.']};
-function nutria(kind){if(document.getElementById('nutria'))return;
+function nutria(kind){if(kind===undefined&&++GOD_SUPER>=3){GOD_SUPER=0;$('superpoteri').checked=false;godMode();return}
+  if(document.getElementById('nutria'))return;
   kind=kind||'superpoteri';
   var t=kind=='superpoteri'?NUTRIA[NUTRIA_I++%NUTRIA.length]:NUTRIA_CARTA[kind][Math.floor(Math.random()*NUTRIA_CARTA[kind].length)];
   var img={superpoteri:'superpoteri',inceppata:'inceppata',finita:'carta-finita'}[kind];
@@ -1492,6 +1509,31 @@ function checkNutria(reasons){if(SETTINGS&&SETTINGS.horror===false)return;
   var k=/jam|incepp/.test(r)?'inceppata':(/media-empty|media-needed|carta esaurita|carta finita|manca la carta|carica la carta|out of paper/.test(r)?'finita':null);
   if(!k){NUTRIA_SEEN={};return}
   if(!NUTRIA_SEEN[k]){NUTRIA_SEEN[k]=1;nutria(k)}}
+// =====================================================================
+// GOD MODE (tasto segreto): «iddqd» sulla tastiera, oppure Superpoteri spuntato tre volte
+// =====================================================================
+var GOD_SUPER=0,GOD_KEYS='';
+document.addEventListener('keydown',function(e){if(e.target&&/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+  GOD_KEYS=(GOD_KEYS+(e.key||'').toLowerCase()).slice(-5);if(GOD_KEYS=='iddqd'){GOD_KEYS='';godMode()}});
+function godMode(){if(document.getElementById('god'))return;
+  var d=document.createElement('div');d.id='god';
+  d.innerHTML='<div class="gstars"></div><div class="gin"><img class="gimg" src="/art/god.jpg" alt=""><div class="gtx">'+
+    '<div class="gk">GOD MODE</div><div class="gt">La nutria ha raggiunto l\'illuminazione.</div>'+
+    '<div class="gs">Ora vede le tavole prima che tu le disegni, conosce la scala di ogni PDF e sa dove finisce il magenta.</div>'+
+    '<button class="gb">Stampa 999 copie</button><button class="gx">Torna mortale</button></div></div>';
+  document.body.appendChild(d);
+  var st=d.querySelector('.gstars'),h='';for(var i=0;i<140;i++)h+='<i style="left:'+(Math.random()*100)+'%;top:'+(Math.random()*100)+'%;animation-delay:'+(Math.random()*3).toFixed(2)+'s;transform:scale('+(0.3+Math.random()).toFixed(2)+')"></i>';st.innerHTML=h;
+  requestAnimationFrame(function(){d.classList.add('in')});
+  function close(){d.classList.remove('in');setTimeout(function(){if(d.parentNode)d.parentNode.removeChild(d)},700)}
+  d.querySelector('.gx').onclick=close;
+  d.querySelector('.gb').onclick=function(){var t=d.querySelector('.gtx'),im=d.querySelector('.gimg');
+    im.src='/art/god-999.jpg';d.classList.add('n999');
+    t.innerHTML='<div class="gk">GOD MODE</div><div class="gcount">0</div><div class="gt">copie in stampa…</div>';
+    var n=0,c=t.querySelector('.gcount'),tm=setInterval(function(){n=Math.min(999,n+Math.ceil((1000-n)/14));c.textContent=n;
+      if(n>=999){clearInterval(tm);setTimeout(function(){t.innerHTML='<div class="gk">GOD MODE</div><div class="gt">Fatto: 999 copie. Sul rotolo da 610. Di nutrie.</div>'+
+        '<div class="gs">Tranquillo, non ho mandato niente al plotter. Anche gli dèi hanno un budget di carta.</div><button class="gx">Torna mortale</button>';
+        t.querySelector('.gx').onclick=close},500)}},60)};
+}
 // ---------- finestre di dialogo interne (identiche in app e browser)
 function dlg(msg,o){o=o||{};return new Promise(function(res){
   var bg=document.createElement('div');bg.className='modal';
