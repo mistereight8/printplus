@@ -61,6 +61,7 @@ final class LoadedPDF {
     /// dimensioni "come appare" (rotazione della pagina applicata), mm
     var pages: [(w: Double, h: Double, fmt: String)] = []
 
+    var origin: URL? = nil      // file originale, se è stata caricata una copia corretta
     init?(url: URL) {
         guard let d = PDFDocument(url: url), d.pageCount > 0 else { return nil }
         id = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).lowercased()

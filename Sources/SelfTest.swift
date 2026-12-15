@@ -162,6 +162,42 @@ enum SelfTest {
                 }
             }
         }
+        // PDF di AutoCAD con maschere codificate in modo anomalo: originale e corretto
+        do {
+            let fx = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Tests/autocad_smask.pdf")
+            if FileManager.default.fileExists(atPath: fx.path) {
+                for on in [false, true] {
+                    PDFRepair.enabled = on
+                    let r = api.addFile(fx)
+                    let tag = on ? "corretto" : "originale"
+                    print("AutoCAD \(tag):", (r["checks"] as? [[String: Any]])?.map { dstr($0["text"]) } ?? r)
+                    guard let f = api.files[dstr(r["id"])], let p = f.doc.page(at: 0), let cg = p.pageRef else { fails += 1; continue }
+                    if on { try? FileManager.default.copyItem(at: f.url, to: out.appendingPathComponent("21_autocad_corretto.pdf")) }
+                    // punto trasparente (in alto a sinistra) e punto verde
+                    func px(_ img: CGImage?, _ fx: Double, _ fy: Double) -> String {
+                        guard let img = img, let d = img.dataProvider?.data, let b = CFDataGetBytePtr(d) else { return "?" }
+                        let x = Int(Double(img.width) * fx), y = Int(Double(img.height) * fy), o = y * img.bytesPerRow + x * (img.bitsPerPixel / 8)
+                        return "\(b[o]),\(b[o + 1]),\(b[o + 2])"
+                    }
+                    let img = Adjust.image(p, cg, adj: [], maxPx: 1200)
+                    print("  come immagine: trasparente \(px(img, 0.04, 0.1)) · verde \(px(img, 0.3, 0.5))")
+                    let st: [String: Any] = ["nesting": false, "orient": "pdf", "ptype": "rotolo"]
+                    // foglio composto: PDF -> immagine
+                    let items: [[String: Any]] = [["file": dstr(r["id"]), "page": 1, "copies": 1, "scale": "100"]]
+                    let pdfOut = out.appendingPathComponent("21_autocad_\(tag)_composto.pdf")
+                    do {
+                        let (refs, pieces) = try api.refs(items, api.merged(["settings": st, "items": items]))
+                        let sheets = try Layout.layout(pieces, api.merged(["settings": st, "items": items]))
+                        try Composer.build(sheets, refs: refs, st: api.merged(["settings": st, "items": items]), to: pdfOut, label: "")
+                        if let d2 = PDFDocument(url: pdfOut), let p2 = d2.page(at: 0), let cg2 = p2.pageRef {
+                            let i2 = Adjust.image(p2, cg2, adj: [], maxPx: 1200)
+                            print("  foglio composto: trasparente \(px(i2, 0.06, 0.15)) · verde \(px(i2, 0.3, 0.5))")
+                        }
+                    } catch { print("  errore composizione", error) }
+                }
+                PDFRepair.enabled = true
+            } else { print("manca Tests/autocad_smask.pdf") }
+        }
         // varianti, rilegatura a libretto, origami, anteprima reale
         do {
             func H(_ p: String, _ d: [String: Any]) -> [String: Any] {

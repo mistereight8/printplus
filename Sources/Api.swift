@@ -188,11 +188,18 @@ final class Api {
     func addFile(_ url: URL, name: String? = nil) -> [String: Any] {
         return pdfQueue.sync {
             guard url.pathExtension.lowercased() == "pdf" else { return ["error": "\(url.lastPathComponent): non è un PDF"] }
-            guard let f = LoadedPDF(url: url) else { return ["error": "\(url.lastPathComponent): PDF non leggibile"] }
+            let rep = PDFRepair.repairIfNeeded(url)
+            guard let f = LoadedPDF(url: rep?.url ?? url) else { return ["error": "\(url.lastPathComponent): PDF non leggibile"] }
+            if rep != nil { f.origin = url; f.name = url.deletingPathExtension().lastPathComponent }
             if let n = name { f.name = n }
             files[f.id] = f
+            var checks = Checks.check(f)
+            if let r = rep {
+                checks.insert(["page": 0, "level": "warn",
+                               "text": "PDF di AutoCAD con \(r.count) immagini trasparenti codificate in modo anomalo (fondi neri in stampa): corrette automaticamente"], at: 0)
+            }
             return ["id": f.id, "name": f.name, "path": url.path, "pages": f.pages.map { [$0.w, $0.h, $0.fmt] as [Any] },
-                    "checks": Checks.check(f)]
+                    "checks": checks]
         }
     }
 
@@ -227,7 +234,7 @@ final class Api {
                 "ids": ids, "sheets": 1, "failed": r.code == 0 ? 0 : 1, "printer": printer, "ok": r.code == 0]
     }
 
-    private func refs(_ items: [[String: Any]], _ st: [String: Any]) throws -> ([String: Ref], [Piece]) {
+    func refs(_ items: [[String: Any]], _ st: [String: Any]) throws -> ([String: Ref], [Piece]) {
         let fogli = dstr(st["ptype"]) == "fogli"
         var refs: [String: Ref] = [:], pieces: [Piece] = []
         for (n, it) in items.enumerated() {

@@ -270,7 +270,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
             var paths: [String: String] = [:]
             for it in (data["items"] as? [[String: Any]]) ?? [] {
                 let fid = dstr(it["file"])
-                if let f = Api.shared.files[fid] { paths[fid] = f.url.path }
+                if let f = Api.shared.files[fid] { paths[fid] = (f.origin ?? f.url).path }
             }
             proj["paths"] = paths
             proj["version"] = 1
