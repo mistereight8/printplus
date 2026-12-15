@@ -196,7 +196,7 @@ final class Api {
             var checks = Checks.check(f)
             if let r = rep {
                 checks.insert(["page": 0, "level": "warn",
-                               "text": "PDF di AutoCAD con \(r.count) immagini trasparenti codificate in modo anomalo (fondi neri in stampa): corrette automaticamente"], at: 0)
+                               "text": "PDF di AutoCAD con \(r.count) campiture trasparenti: appiattite sul bianco e messe sotto le linee, altrimenti in stampa escono nere"], at: 0)
             }
             return ["id": f.id, "name": f.name, "path": url.path, "pages": f.pages.map { [$0.w, $0.h, $0.fmt] as [Any] },
                     "checks": checks]

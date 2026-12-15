@@ -1,35 +1,135 @@
 import Foundation
 import Compression
+import CoreGraphics
+import ImageIO
 
-/// Correzione dei PDF di AutoCAD (pdfplot) che salvano le immagini trasparenti con filtri a catena
-/// (/FlateDecode /ASCII85Decode per la maschera, /FlateDecode /DCTDecode per il colore) e qualche byte di troppo.
-/// Alcuni motori di stampa di macOS scartano la maschera: le zone trasparenti escono nere.
-/// La correzione aggiunge in coda al file (aggiornamento incrementale) le stesse immagini codificate in modo semplice.
+/// Correzione dei PDF di AutoCAD (pdfplot) con campiture semitrasparenti salvate come immagini:
+/// il colore è nero dove l'immagine è trasparente e solo la maschera (/SMask) lo nasconde.
+/// Alcuni sistemi di stampa (Mojave + plotter) ignorano la maschera e le campiture escono nere.
+/// La correzione:
+///  1. fonde ogni immagine con la sua maschera sul bianco e rende trasparente solo il nero puro
+///     (/Mask a chiave di colore, PDF 1.3, gestita da qualunque stampante);
+///  2. sposta il disegno di quelle immagini all'inizio della pagina, sotto tutte le linee.
+/// Le modifiche sono aggiunte in coda al file (aggiornamento incrementale): il resto resta identico.
 enum PDFRepair {
     static var enabled = true
 
+    struct Obj { let num: Int; let gen: Int; let dict: String; let body: Range<Int>? }
     struct Fix { let num: Int; let gen: Int; let dict: String; let body: Data }
 
     static func repairIfNeeded(_ url: URL) -> (url: URL, count: Int)? {
         guard enabled, let data = try? Data(contentsOf: url), data.count > 0,
               let text = String(data: data, encoding: .isoLatin1) else { return nil }
-        // controllo veloce
-        guard text.contains("ASCII85Decode") || text.range(of: "/FlateDecode\\s*/DCTDecode", options: .regularExpression) != nil else { return nil }
-        let ns = text as NSString
-        guard let objRe = try? NSRegularExpression(pattern: "(\\d+)\\s+(\\d+)\\s+obj\\b", options: []) else { return nil }
+        guard text.contains("/SMask") else { return nil }
+        let autocad = text.contains("AutoCAD") || text.contains("pdfplot") || text.contains("ASCII85Decode")
+        guard autocad else { return nil }
+        let objs = parse(data, text)
+        var byNum: [Int: Obj] = [:]
+        for o in objs { byNum[o.num] = o }
         var fixes: [Fix] = []
-        for m in objRe.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)) {
+        var flattened = Set<Int>()
+        for o in objs {
+            guard o.body != nil, o.dict.range(of: "/Subtype\\s*/Image", options: .regularExpression) != nil,
+                  let sm = o.dict.range(of: "/SMask\\s+(\\d+)\\s+(\\d+)\\s+R", options: .regularExpression),
+                  o.dict.contains("/DeviceRGB"), int(o.dict, "BitsPerComponent") == 8 else { continue }
+            let smNum = Int(o.dict[sm].components(separatedBy: CharacterSet.decimalDigits.inverted).filter { !$0.isEmpty }.first ?? "") ?? -1
+            guard let m = byNum[smNum], m.body != nil, m.dict.contains("/DeviceGray"), int(m.dict, "BitsPerComponent") == 8 else { continue }
+            let W = int(o.dict, "Width"), H = int(o.dict, "Height")
+            guard W > 0, H > 0, int(m.dict, "Width") == W, int(m.dict, "Height") == H else { continue }
+            guard let rgb = decodeRGB(o, data, W, H), var alpha = decodeRaw(m, data) else { continue }
+            if alpha.count < W * H { alpha.append(Data(count: W * H - alpha.count)) }
+            // fusione sul bianco
+            var out = Data(count: W * H * 3)
+            out.withUnsafeMutableBytes { (op: UnsafeMutableRawBufferPointer) in
+                rgb.withUnsafeBytes { (cp: UnsafeRawBufferPointer) in
+                    alpha.withUnsafeBytes { (ap: UnsafeRawBufferPointer) in
+                        let o8 = op.bindMemory(to: UInt8.self), c8 = cp.bindMemory(to: UInt8.self), a8 = ap.bindMemory(to: UInt8.self)
+                        for i in 0..<(W * H) {
+                            let a = Int(a8[i])
+                            if a == 0 { o8[3 * i] = 0; o8[3 * i + 1] = 0; o8[3 * i + 2] = 0; continue }
+                            for k in 0..<3 {
+                                let v = (255 * (255 - a) + Int(c8[3 * i + k]) * a + 127) / 255
+                                o8[3 * i + k] = UInt8(max(1, min(255, v)))
+                            }
+                        }
+                    }
+                }
+            }
+            guard let z = deflate(out) else { continue }
+            var nd = o.dict
+            nd = nd.replacingOccurrences(of: "/Filter\\s*(\\[[^\\]]*\\]|/\\w+)", with: "/Filter /FlateDecode", options: .regularExpression)
+            nd = nd.replacingOccurrences(of: "/DecodeParms\\s*(\\[[^\\]]*\\]|<<[^>]*>>|null)", with: "", options: .regularExpression)
+            nd = nd.replacingOccurrences(of: "/SMask\\s+\\d+\\s+\\d+\\s+R", with: "/Mask [0 0 0 0 0 0]", options: .regularExpression)
+            nd = nd.replacingOccurrences(of: "/Length\\s+\\d+(\\s+\\d+\\s+R)?", with: "/Length \(z.count)", options: .regularExpression)
+            fixes.append(Fix(num: o.num, gen: o.gen, dict: nd.trimmingCharacters(in: .whitespacesAndNewlines), body: z))
+            flattened.insert(o.num)
+        }
+        guard !fixes.isEmpty else { return nil }
+        // contenuti delle pagine: le immagini corrette vanno sotto tutte le linee
+        for o in objs where o.dict.range(of: "/Type\\s*/Page\\b", options: .regularExpression) != nil {
+            // /Contents N G R oppure /Contents [N G R ...]: si uniscono, si riordinano e si riscrivono nel primo
+            var refs: [Int] = []
+            if let cr = o.dict.range(of: "/Contents\\s*\\[[^\\]]*\\]", options: .regularExpression) ?? o.dict.range(of: "/Contents\\s+\\d+\\s+\\d+\\s+R", options: .regularExpression),
+               let re = try? NSRegularExpression(pattern: "(\\d+)\\s+\\d+\\s+R", options: []) {
+                let part = String(o.dict[cr]), pn = part as NSString
+                refs = re.matches(in: part, options: [], range: NSRange(location: 0, length: pn.length)).compactMap { Int(pn.substring(with: $0.range(at: 1))) }
+            }
+            let streams = refs.compactMap { byNum[$0] }
+            guard !streams.isEmpty, streams.count == refs.count else { continue }
+            var whole = ""
+            var ok = true
+            for c in streams {
+                guard c.body != nil, let raw = decodeRaw(c, data), let s = String(data: raw, encoding: .isoLatin1) else { ok = false; break }
+                whole += s + "\n"
+            }
+            guard ok, let moved = moveImagesDown(whole), let nb = moved.data(using: .isoLatin1), let z = deflate(nb) else { continue }
+            for (i, c) in streams.enumerated() {
+                let body = i == 0 ? z : (deflate(Data(" ".utf8)) ?? Data())
+                fixes.append(Fix(num: c.num, gen: c.gen, dict: "<< /Length \(body.count) /Filter /FlateDecode >>", body: body))
+            }
+        }
+        guard let dest = appendUpdate(data, text, fixes, name: url.lastPathComponent) else { return nil }
+        return (dest, flattened.count)
+    }
+
+    /// Sposta i blocchi «q … W n [/OC … BDC] q … cm /Img Do Q [EMC] Q» subito dopo la trasformazione iniziale.
+    static func moveImagesDown(_ s: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: "q\\s+[^qQ]*?W\\s+n\\s*(?:/OC\\s+/\\w+\\s+BDC\\s*)?q\\s+[\\d.\\s\\-]+cm\\s+/[\\w.]+\\s+Do\\s+Q\\s*(?:EMC\\s*)?Q\\s*",
+                                                options: []) else { return nil }
+        let ns = s as NSString
+        let ms = re.matches(in: s, options: [], range: NSRange(location: 0, length: ns.length))
+        guard !ms.isEmpty else { return nil }
+        let blocks = ms.map { ns.substring(with: $0.range) }.joined(separator: "\n")
+        let rest = re.stringByReplacingMatches(in: s, options: [], range: NSRange(location: 0, length: ns.length), withTemplate: "")
+        var cut = rest.startIndex
+        if let r = rest.range(of: "^\\s*[\\d.\\-]+\\s+[\\d.\\-]+\\s+[\\d.\\-]+\\s+[\\d.\\-]+\\s+[\\d.\\-]+\\s+[\\d.\\-]+\\s+cm\\s*", options: .regularExpression) {
+            cut = r.upperBound
+        }
+        return String(rest[..<cut]) + "\n" + blocks + "\n" + String(rest[cut...])
+    }
+
+    // MARK: - lettura degli oggetti
+
+    static func int(_ dict: String, _ k: String) -> Int {
+        guard let r = dict.range(of: "/" + k + "\\s+(\\d+)\\b(?!\\s+\\d+\\s+R)", options: .regularExpression) else { return 0 }
+        return Int(dict[r].components(separatedBy: CharacterSet.decimalDigits.inverted).joined()) ?? 0
+    }
+
+    static func parse(_ data: Data, _ text: String) -> [Obj] {
+        guard let re = try? NSRegularExpression(pattern: "(\\d+)\\s+(\\d+)\\s+obj\\b", options: []) else { return [] }
+        let ns = text as NSString
+        var out: [Obj] = []
+        for m in re.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)) {
             let start = m.range.location + m.range.length
             let endobj = ns.range(of: "endobj", options: [], range: NSRange(location: start, length: ns.length - start))
             if endobj.location == NSNotFound { continue }
+            let num = Int(ns.substring(with: m.range(at: 1))) ?? -1, gen = Int(ns.substring(with: m.range(at: 2))) ?? 0
             let streamR = ns.range(of: "stream", options: [], range: NSRange(location: start, length: endobj.location - start))
-            if streamR.location == NSNotFound { continue }
+            if streamR.location == NSNotFound {
+                out.append(Obj(num: num, gen: gen, dict: ns.substring(with: NSRange(location: start, length: endobj.location - start)), body: nil))
+                continue
+            }
             let dict = ns.substring(with: NSRange(location: start, length: streamR.location - start))
-            guard dict.range(of: "/Subtype\\s*/Image", options: .regularExpression) != nil,
-                  let fr = dict.range(of: "/Filter\\s*\\[([^\\]]*)\\]", options: .regularExpression) else { continue }
-            let filters = dict[fr].components(separatedBy: "/").dropFirst(2).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \r\n\t]")) }
-            guard filters.count >= 2, filters[0] == "FlateDecode" else { continue }
-            // dati grezzi tra "stream" e "endstream"
             var s = streamR.location + streamR.length
             if s < ns.length, ns.character(at: s) == 13 { s += 1 }
             if s < ns.length, ns.character(at: s) == 10 { s += 1 }
@@ -38,63 +138,74 @@ enum PDFRepair {
             var e = es.location
             if e > s, ns.character(at: e - 1) == 10 { e -= 1 }
             if e > s, ns.character(at: e - 1) == 13 { e -= 1 }
-            // con /Length diretto usiamo quello, è più preciso
-            if let lr = dict.range(of: "/Length\\s+(\\d+)\\b(?!\\s+\\d+\\s+R)", options: .regularExpression) {
-                let n = Int(dict[lr].components(separatedBy: CharacterSet.decimalDigits.inverted).joined()) ?? 0
-                if n > 0 && s + n <= ns.length { e = s + n }
-            }
-            var bytes = data.subdata(in: s..<e)
-            var final = ""
-            var ok = true
-            for f in filters {
-                switch f {
-                case "FlateDecode": if let d = inflate(bytes) { bytes = d } else { ok = false }
-                case "ASCII85Decode": if let d = ascii85(bytes) { bytes = d } else { ok = false }
-                case "DCTDecode": final = "DCTDecode"
-                default: ok = false
-                }
-                if !ok || !final.isEmpty { break }
-            }
-            guard ok else { continue }
-            func num(_ k: String) -> Int {
-                guard let r = dict.range(of: "/" + k + "\\s+(\\d+)", options: .regularExpression) else { return 0 }
-                return Int(dict[r].components(separatedBy: CharacterSet.decimalDigits.inverted).joined()) ?? 0
-            }
-            var newFilter: String
-            if final == "DCTDecode" {
-                newFilter = "/DCTDecode"
-            } else {
-                let w = num("Width"), h = num("Height"), bpc = max(1, num("BitsPerComponent"))
-                var comps = 0
-                if dict.contains("/DeviceGray") { comps = 1 } else if dict.contains("/DeviceRGB") { comps = 3 } else if dict.contains("/DeviceCMYK") { comps = 4 }
-                if comps > 0 && w > 0 && h > 0 {
-                    let need = (w * comps * bpc + 7) / 8 * h
-                    if bytes.count > need { bytes = bytes.subdata(in: 0..<need) }
-                    else if bytes.count < need { bytes.append(Data(count: need - bytes.count)) }
-                }
-                guard let z = deflate(bytes) else { continue }
-                bytes = z
-                newFilter = "/FlateDecode"
-            }
-            var nd = dict
-            nd = nd.replacingOccurrences(of: "/Filter\\s*\\[[^\\]]*\\]", with: "/Filter " + newFilter, options: .regularExpression)
-            nd = nd.replacingOccurrences(of: "/DecodeParms\\s*\\[[^\\]]*\\]", with: "", options: .regularExpression)
-            nd = nd.replacingOccurrences(of: "/Length\\s+\\d+(\\s+\\d+\\s+R)?", with: "/Length \(bytes.count)", options: .regularExpression)
-            fixes.append(Fix(num: Int(ns.substring(with: m.range(at: 1))) ?? 0, gen: Int(ns.substring(with: m.range(at: 2))) ?? 0,
-                             dict: nd.trimmingCharacters(in: .whitespacesAndNewlines), body: bytes))
+            let n = int(dict, "Length")
+            if n > 0 && s + n <= ns.length && s + n <= es.location { e = s + n }
+            out.append(Obj(num: num, gen: gen, dict: dict, body: s..<e))
         }
-        guard !fixes.isEmpty else { return nil }
-        // aggiornamento incrementale (solo con tabella xref classica)
+        return out
+    }
+
+    static func filters(_ dict: String) -> [String] {
+        if let fr = dict.range(of: "/Filter\\s*\\[([^\\]]*)\\]", options: .regularExpression) {
+            return dict[fr].components(separatedBy: "/").dropFirst(2).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \r\n\t]")) }
+        }
+        if let fr = dict.range(of: "/Filter\\s*/\\w+", options: .regularExpression) {
+            return [String(dict[fr].components(separatedBy: "/").last ?? "")]
+        }
+        return []
+    }
+
+    /// Applica i filtri; si ferma su DCTDecode (restituisce il JPEG). nil se un filtro non è gestito.
+    static func decodeChain(_ o: Obj, _ data: Data) -> (Data, Bool)? {
+        guard let r = o.body else { return nil }
+        var b = data.subdata(in: r)
+        for f in filters(o.dict) {
+            switch f {
+            case "FlateDecode": guard let d = inflate(b) else { return nil }; b = d
+            case "ASCII85Decode": guard let d = ascii85(b) else { return nil }; b = d
+            case "DCTDecode": return (b, true)
+            default: return nil
+            }
+        }
+        return (b, false)
+    }
+
+    static func decodeRaw(_ o: Obj, _ data: Data) -> Data? {
+        guard let r = decodeChain(o, data), !r.1 else { return nil }
+        return r.0
+    }
+
+    static func decodeRGB(_ o: Obj, _ data: Data, _ W: Int, _ H: Int) -> Data? {
+        guard let res = decodeChain(o, data) else { return nil }
+        let (b, jpeg) = res
+        if !jpeg { return b.count >= W * H * 3 ? b : nil }
+        guard let src = CGImageSourceCreateWithData(b as CFData, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil),
+              let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let p = ctx.data else { return nil }
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: W, height: H))
+        var out = Data(count: W * H * 3)
+        let src4 = p.bindMemory(to: UInt8.self, capacity: W * H * 4)
+        out.withUnsafeMutableBytes { (op: UnsafeMutableRawBufferPointer) in
+            let o8 = op.bindMemory(to: UInt8.self)
+            for i in 0..<(W * H) { o8[3 * i] = src4[4 * i]; o8[3 * i + 1] = src4[4 * i + 1]; o8[3 * i + 2] = src4[4 * i + 2] }
+        }
+        return out
+    }
+
+    // MARK: - scrittura
+
+    static func appendUpdate(_ data: Data, _ text: String, _ fixes: [Fix], name: String) -> URL? {
         guard let tr = text.range(of: "trailer", options: .backwards),
-              let sx = text.range(of: "startxref\\s+(\\d+)", options: [.regularExpression, .backwards]) else { return nil }
+              let sx = text.range(of: "startxref\\s+(\\d+)", options: [.regularExpression, .backwards]),
+              tr.upperBound < sx.lowerBound else { return nil }
         let prev = text[sx].components(separatedBy: CharacterSet.decimalDigits.inverted).joined()
         let trailer = String(text[tr.upperBound..<sx.lowerBound])
         func ref(_ k: String) -> String? {
             guard let r = trailer.range(of: "/" + k + "\\s+\\d+\\s+\\d+\\s+R", options: .regularExpression) else { return nil }
             return String(trailer[r])
         }
-        guard let root = ref("Root"),
-              let sizeR = trailer.range(of: "/Size\\s+\\d+", options: .regularExpression) else { return nil }
+        guard let root = ref("Root"), let sizeR = trailer.range(of: "/Size\\s+\\d+", options: .regularExpression) else { return nil }
         var out = data
         if out.last != 10 { out.append(10) }
         var offsets: [(Int, Int, Int)] = []
@@ -111,9 +222,9 @@ enum PDFRepair {
         out.append(x.data(using: .isoLatin1)!)
         let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("PrintPlus-corretti")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dest = dir.appendingPathComponent(UUID().uuidString.prefix(8) + "_" + url.lastPathComponent)
+        let dest = dir.appendingPathComponent(String(UUID().uuidString.prefix(8)) + "_" + name)
         do { try out.write(to: dest) } catch { return nil }
-        return (dest, fixes.count)
+        return dest
     }
 
     // MARK: - decodifiche

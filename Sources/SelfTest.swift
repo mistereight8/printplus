@@ -173,6 +173,12 @@ enum SelfTest {
                     print("AutoCAD \(tag):", (r["checks"] as? [[String: Any]])?.map { dstr($0["text"]) } ?? r)
                     guard let f = api.files[dstr(r["id"])], let p = f.doc.page(at: 0), let cg = p.pageRef else { fails += 1; continue }
                     if on { try? FileManager.default.copyItem(at: f.url, to: out.appendingPathComponent("21_autocad_corretto.pdfx")) }
+                    if on {
+                        let t = String(data: (try? Data(contentsOf: f.url)) ?? Data(), encoding: .isoLatin1) ?? ""
+                        let ok = f.url != fx && t.contains("/Mask [0 0 0 0 0 0]")
+                        print("  maschera sostituita:", ok)
+                        if !ok { print("ERRORE: correzione AutoCAD non applicata"); fails += 1 }
+                    }
                     // punto trasparente (in alto a sinistra) e punto verde
                     func px(_ img: CGImage?, _ fx: Double, _ fy: Double) -> String {
                         guard let img = img, let d = img.dataProvider?.data, let b = CFDataGetBytePtr(d) else { return "?" }
