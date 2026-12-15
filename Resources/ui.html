@@ -129,6 +129,21 @@ body:not(.fogli) .fogli-only{display:none}
 @keyframes ppr{from{transform:translateY(-58px)}to{transform:translateY(0)}}
 .vcol{display:none;align-items:center;gap:14px;padding:8px 14px;border-bottom:1px solid var(--rule);flex-wrap:wrap;font-size:12px}
 .vcol input[type=range]{width:130px;vertical-align:middle}
+#horror{position:fixed;top:0;left:0;right:0;bottom:0;z-index:999;pointer-events:auto}
+#horror canvas{position:absolute;top:0;left:0;width:100%;height:100%}
+#horror .hz{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;transition:opacity 1.4s;text-align:center;padding:40px}
+#horror.show .hz{opacity:1}
+#horror.out{transition:opacity .7s;opacity:0}
+#horror .ht{font:italic 700 clamp(34px,6.2vw,92px)/1.05 "Didot","Bodoni 72","Times New Roman",serif;letter-spacing:.04em;color:#f4efe6;
+  text-shadow:0 0 18px rgba(0,0,0,.9),0 0 3px #000,3px 4px 0 rgba(90,0,0,.7)}
+#horror .ht span{display:inline-block;animation:hshake .18s infinite alternate,hflick 3.1s infinite}
+#horror .hs{margin-top:22px;font:italic 400 22px "Didot","Times New Roman",serif;color:#eee3d0;text-shadow:0 0 10px #000}
+#horror .hn{margin-top:30px;font-size:12px;color:rgba(255,255,255,.75);letter-spacing:.05em}
+#horror .hb{margin-top:26px;background:transparent;color:#f4efe6;border:1px solid rgba(255,255,255,.6);padding:9px 18px;font:13px var(--sans,inherit);cursor:pointer}
+#horror .hb:hover{background:rgba(255,255,255,.12)}
+#horror.dark .ht{color:#c8c2b4}
+@keyframes hshake{from{transform:translate(0,0) rotate(-.6deg)}to{transform:translate(.8px,-1.2px) rotate(.7deg)}}
+@keyframes hflick{0%,92%,100%{opacity:1}93%{opacity:.25}95%{opacity:1}97%{opacity:.5}}
 .chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--rule);padding:1px 6px;font-size:11.5px}
 .checks{border-left:2px solid var(--warn);padding:6px 10px;margin:0 0 10px;font-size:12px}
 .checks b{font-weight:500}
@@ -379,6 +394,8 @@ body:not(.fogli) .fogli-only{display:none}
   <label>Logo <select id="logosel"><option value="Logo-signorotto">Signorotto + Partners</option><option value="Logo-superconnective">Super Connective</option>
     <option value="Logo-eightoclock">eight o' clock</option><option value="none">Nessuno (scritta Print+)</option></select></label>
   <div class="hint">Il tema chiaro o scuro segue quello del Mac.</div>
+  <label style="margin-top:10px"><input type="checkbox" id="horrorchk" checked onchange="SETTINGS.horror=this.checked;post('/api/settings',{horror:this.checked})"> Animazione quando finisce una cartuccia</label>
+  <button class="btn small" onclick="var k=['magenta','cyan','yellow','black'];horror(k[Math.floor(Math.random()*4)])">Prova</button>
 </div>
 <div class="card"><h2>Note</h2>
   <p class="hint">Ogni foglio viene composto come PDF della misura esatta e inviato al driver in scala 100%. Il plotter non stampa nei primi 5 mm dal bordo: con «Oversize» la tavola resta intera.</p>
@@ -475,7 +492,7 @@ function init(){
     fillPresets();
     Array.prototype.forEach.call(document.querySelectorAll('.opt'),function(e){e.addEventListener('change',onOpt)});
     $('allscale').innerHTML='<option value="">— scala —</option>'+SCALES.filter(function(s){return s[0]!='pct:pct'}).map(function(s){return '<option value="'+s[0]+'">'+s[1]+'</option>'}).join('');
-    $('route').checked=!!r.settings.route;fillRoute();
+    $('route').checked=!!r.settings.route;fillRoute();$('horrorchk').checked=r.settings.horror!==false;
     stato(true);
   });
 }
@@ -810,9 +827,10 @@ function stato(quiet){
       p.alerts.forEach(function(a){h+='<div class="err">'+esc(a)+'</div>'});
       p.markers.forEach(function(m){var l=m.level<0?0:m.level;
         h+='<div class="inkrow"><span style="width:90px">'+esc(m.name)+'</span><div class="bar"><i style="width:'+l+'%;background:'+m.color+'"></i></div><span>'+(m.level<0?'?':m.level+'%')+'</span></div>';
-        bar+='<div class="ink" title="'+esc(m.name)+' '+m.level+'%"><i style="height:'+l+'%;background:'+m.color+'"></i></div>';});
+        bar+='<div class="ink" title="'+esc(m.name)+' '+m.level+'%" onclick="if(event.altKey)horror(inkKey({name:\''+esc(m.name).replace(/'/g,'')+'\',color:\''+m.color+'\'})||\'magenta\')"><i style="height:'+l+'%;background:'+m.color+'"></i></div>';});
       if(p.media.length)h+='<div class="hint" style="margin-top:8px">Carta caricata: '+esc(p.media.join(', '))+'</div>';
       if(p.firmware)h+='<div class="hint">Firmware: '+esc(p.firmware)+'</div>';
+      checkHorror(p);
       $('pstate').textContent=p.state+(p.reasons.length?' ⚠︎':'');
     }else{
       h='<div class="hint">Stato non disponibile'+(r.host?' da '+esc(r.host):'')+': '+esc(r.ipp_error||'')+'<br>Imposta l\'indirizzo IP della stampante in Impostazioni.</div>';
@@ -1387,6 +1405,47 @@ function provaA4(it){prog('Scelgo i punti critici della tavola…','',0.3,'');
   post('/api/smartproof',{settings:S,items:[o]}).then(function(r){if(r.error){progErr(r.error);return}
     items.forEach(function(i){i.sel=false});window.__added(r);
     prog('Prova A4 pronta in elenco','Stampala sulla stampante a fogli: '+(r.zones||[]).map(function(z){return z.n+'. '+z.kind}).join(' · '),1,'ok')})}
+// =====================================================================
+// Cartuccia finita: l'inchiostro cola su tutta la finestra
+// =====================================================================
+var HORROR_SEEN={};
+var HORROR={
+  magenta:{c:'#c4004f',t:'IL MAGENTA È MORTO',s:'Nessuna tavola uscirà viva da questo plotter.'},
+  cyan:{c:'#0086c3',t:'IL CIANO SI È PROSCIUGATO',s:'Il cielo dei tuoi render resterà grigio per sempre.'},
+  yellow:{c:'#e7c200',t:'IL GIALLO È SPIRATO',s:'I prati non rinverdiranno mai più.'},
+  black:{c:'#111111',t:'IL NERO TI HA ABBANDONATO',s:'Ora le tue linee sono solo fantasmi.'}};
+function inkKey(m){var n=(m.name||'').toLowerCase(),c=(m.color||'').toLowerCase();
+  if(/cyan|ciano/.test(n))return 'cyan';if(/magenta/.test(n))return 'magenta';if(/yellow|giallo/.test(n))return 'yellow';if(/black|nero|mk|pk|matte/.test(n))return 'black';
+  if(/^#00ffff|^#0+[89a-f]/.test(c))return 'cyan';if(/^#ff00ff/.test(c))return 'magenta';if(/^#ffff00/.test(c))return 'yellow';if(/^#000000/.test(c))return 'black';return null}
+function checkHorror(p){if(SETTINGS&&SETTINGS.horror===false)return;
+  var empty=(p.markers||[]).filter(function(m){return m.level===0});
+  if(!empty.length&&(p.reasons||[]).some(function(r){return /esaurito|empty/i.test(r)})){
+    var mk=(p.markers||[]).filter(function(m){return m.level>=0}).sort(function(a,b){return a.level-b.level})[0];if(mk)empty=[mk]}
+  (p.markers||[]).forEach(function(m){var k=inkKey(m);if(k&&m.level>5)delete HORROR_SEEN[k]});
+  var m=empty.map(inkKey).filter(function(k){return k&&!HORROR_SEEN[k]})[0];
+  if(m){HORROR_SEEN[m]=1;horror(m)}}
+function horror(key){var H=HORROR[key]||HORROR.magenta;if(document.getElementById('horror'))return;
+  var d=document.createElement('div');d.id='horror';
+  d.innerHTML='<canvas></canvas><div class="hz"><div class="ht">'+H.t.split(' ').map(function(w){return '<b style="white-space:nowrap;font-weight:inherit">'+w.split('').map(function(ch){return '<span style="animation-delay:'+(Math.random()*2).toFixed(2)+'s">'+ch+'</span>'}).join('')+'</b>'}).join(' ')+
+    '</div><div class="hs">'+H.s+'</div><div class="hn">Sostituisci la cartuccia: il plotter non stampa finché non lo fai.</div><button class="hb">Seppellisci la cartuccia</button></div>';
+  document.body.appendChild(d);
+  var cv=d.querySelector('canvas'),W=cv.width=innerWidth*devicePixelRatio,Hh=cv.height=innerHeight*devicePixelRatio,x=cv.getContext('2d'),dpr=devicePixelRatio;
+  var drips=[];for(var i=0;i<Math.round(innerWidth/14);i++)drips.push({x:Math.random()*W,w:(6+Math.random()*26)*dpr,y:0,v:(0.4+Math.random()*2.2)*dpr,a:Math.random()*6});
+  var t0=performance.now(),dark=key=='black';
+  function frame(t){var e=(t-t0)/1000;if(!document.body.contains(d))return;
+    x.clearRect(0,0,W,Hh);x.fillStyle=H.c;
+    var band=Math.min(Hh,(10+e*e*14)*dpr);x.fillRect(0,0,W,band*0.35);
+    drips.forEach(function(p){p.v*=1.012;p.y+=p.v*(1+Math.sin(e*3+p.a)*0.25);var L=Math.min(Hh*1.1,p.y);
+      x.beginPath();x.moveTo(p.x-p.w/2,0);x.lineTo(p.x-p.w/2,L);x.arc(p.x,L,p.w/2,Math.PI,0,true);x.lineTo(p.x+p.w/2,0);x.fill();
+      if(Math.random()<0.01&&L<Hh){x.beginPath();x.arc(p.x+(Math.random()-.5)*p.w,L+p.w*2,p.w*0.3,0,7);x.fill()}});
+    // dopo qualche secondo l'inchiostro copre tutto
+    if(e>2.2){x.globalAlpha=Math.min(0.9,(e-2.2)/2.5);x.fillRect(0,0,W,Hh);x.globalAlpha=1}
+    var g=x.createRadialGradient(W/2,Hh/2,Hh*0.2,W/2,Hh/2,Hh*0.9);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,'+Math.min(.6,e/6)+')');x.fillStyle=g;x.fillRect(0,0,W,Hh);
+    if(e>1.6)d.classList.add('show');
+    requestAnimationFrame(frame)}
+  requestAnimationFrame(frame);
+  if(dark)d.classList.add('dark');
+  d.querySelector('.hb').onclick=function(){d.classList.add('out');setTimeout(function(){if(d.parentNode)d.parentNode.removeChild(d)},700)}}
 // ---------- finestre di dialogo interne (identiche in app e browser)
 function dlg(msg,o){o=o||{};return new Promise(function(res){
   var bg=document.createElement('div');bg.className='modal';
