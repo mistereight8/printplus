@@ -129,10 +129,11 @@ body:not(.fogli) .fogli-only{display:none}
 @keyframes ppr{from{transform:translateY(-58px)}to{transform:translateY(0)}}
 .vcol{display:none;align-items:center;gap:14px;padding:8px 14px;border-bottom:1px solid var(--rule);flex-wrap:wrap;font-size:12px}
 .vcol input[type=range]{width:130px;vertical-align:middle}
-#nutria{position:fixed;right:28px;bottom:-260px;z-index:998;transition:bottom .55s cubic-bezier(.3,1.5,.5,1);display:flex;flex-direction:column;align-items:flex-end}
+#nutria{position:fixed;right:28px;bottom:-480px;z-index:998;transition:bottom .55s cubic-bezier(.3,1.5,.5,1);display:flex;flex-direction:column;align-items:flex-end}
 #nutria.in{bottom:10px}
-#nutria svg{animation:nwob 1.4s ease-in-out infinite alternate;transform-origin:50% 100%}
-#nutria .nb{max-width:320px;background:#fffdf7;color:#1d1d1b;border:1.5px solid #1d1d1b;padding:12px 14px;font:15px/1.35 var(--sans,inherit);margin-right:60px;position:relative;box-shadow:4px 4px 0 rgba(0,0,0,.15)}
+#nutria img{width:340px;display:block;border:3px solid #fff;box-shadow:0 10px 30px rgba(0,0,0,.35);animation:nwob 1.6s ease-in-out infinite alternate;transform-origin:50% 100%}
+#nutria .nh{margin-top:6px;font-size:12px;color:#6b6b66}
+#nutria .nb{max-width:330px;margin-bottom:14px;background:#fffdf7;color:#1d1d1b;border:1.5px solid #1d1d1b;padding:12px 14px;font:15px/1.35 var(--sans,inherit);margin-right:60px;position:relative;box-shadow:4px 4px 0 rgba(0,0,0,.15)}
 #nutria .nb:after{content:"";position:absolute;right:40px;bottom:-11px;width:18px;height:18px;background:#fffdf7;border-right:1.5px solid #1d1d1b;border-bottom:1.5px solid #1d1d1b;transform:rotate(45deg)}
 #nutria .nx{position:absolute;top:-8px;right:-8px;width:24px;height:24px;border-radius:50%;border:1px solid #1d1d1b;background:#fff;cursor:pointer;line-height:20px}
 @keyframes nwob{from{transform:rotate(-2deg)}to{transform:rotate(2deg) translateY(-3px)}}
@@ -402,8 +403,10 @@ body:not(.fogli) .fogli-only{display:none}
   <label>Logo <select id="logosel"><option value="Logo-signorotto">Signorotto + Partners</option><option value="Logo-superconnective">Super Connective</option>
     <option value="Logo-eightoclock">eight o' clock</option><option value="none">Nessuno (scritta Print+)</option></select></label>
   <div class="hint">Il tema chiaro o scuro segue quello del Mac.</div>
-  <label style="margin-top:10px"><input type="checkbox" id="horrorchk" checked onchange="SETTINGS.horror=this.checked;post('/api/settings',{horror:this.checked})"> Animazione quando finisce una cartuccia</label>
-  <button class="btn small" onclick="var k=['magenta','cyan','yellow','black'];horror(k[Math.floor(Math.random()*4)])">Prova</button>
+  <label style="margin-top:10px"><input type="checkbox" id="horrorchk" checked onchange="SETTINGS.horror=this.checked;post('/api/settings',{horror:this.checked})"> Animazioni per cartuccia finita, carta inceppata e carta finita</label>
+  <button class="btn small" onclick="var k=['magenta','cyan','yellow','black'];horror(k[Math.floor(Math.random()*4)])">Prova cartuccia</button>
+  <button class="btn small" onclick="nutria('inceppata')">Prova carta inceppata</button>
+  <button class="btn small" onclick="nutria('finita')">Prova carta finita</button>
 </div>
 <div class="card"><h2>Note</h2>
   <p class="hint">Ogni foglio viene composto come PDF della misura esatta e inviato al driver in scala 100%. Il plotter non stampa nei primi 5 mm dal bordo: con «Oversize» la tavola resta intera.</p>
@@ -799,7 +802,7 @@ function seguiStampa(){
     var r={pending:[],problems:[],done:0,total:0,printing:false};
     rs.forEach(function(x,i){r.pending=r.pending.concat(x.pending||[]);r.done+=x.done||0;r.total+=x.total||0;r.printing=r.printing||x.printing;
       (x.problems||[]).forEach(function(p){if(rs.length>1)p.text=j.jobs[i].printer+': '+p.text;r.problems.push(p)})});
-    var errs=(r.problems||[]).filter(function(p){return p.error});
+    var errs=(r.problems||[]).filter(function(p){return p.error});checkNutria((r.problems||[]).map(function(p){return p.text}));
     progErr(r.problems);
     if(!r.pending.length){clearInterval(j.timer);JOB=null;plotterAnim(false);
       prog('Stampa completata ✓',r.total+(r.total==1?' foglio':' fogli'),1,'ok');$('prog-cancel').style.display='none';stato(true);return}
@@ -838,7 +841,7 @@ function stato(quiet){
         bar+='<div class="ink" title="'+esc(m.name)+' '+m.level+'%" onclick="if(event.altKey)horror(inkKey({name:\''+esc(m.name).replace(/'/g,'')+'\',color:\''+m.color+'\'})||\'magenta\')"><i style="height:'+l+'%;background:'+m.color+'"></i></div>';});
       if(p.media.length)h+='<div class="hint" style="margin-top:8px">Carta caricata: '+esc(p.media.join(', '))+'</div>';
       if(p.firmware)h+='<div class="hint">Firmware: '+esc(p.firmware)+'</div>';
-      checkHorror(p);
+      checkHorror(p);checkNutria(p.reasons);
       $('pstate').textContent=p.state+(p.reasons.length?' ⚠︎':'');
     }else{
       h='<div class="hint">Stato non disponibile'+(r.host?' da '+esc(r.host):'')+': '+esc(r.ipp_error||'')+'<br>Imposta l\'indirizzo IP della stampante in Impostazioni.</div>';
@@ -1466,24 +1469,29 @@ var NUTRIA=['Ma secondo te che cazzo di superpotere ha una stampante?',
   'Spunta pure. Io intanto torno nel fosso.',
   'Il vero superpotere sarebbe consegnare in Comune senza integrazioni. Non esiste.'];
 var NUTRIA_I=Math.floor(Math.random()*NUTRIA.length);
-function nutria(){if(document.getElementById('nutria'))return;
-  var t=NUTRIA[NUTRIA_I++%NUTRIA.length],d=document.createElement('div');d.id='nutria';
-  d.innerHTML='<div class="nb">'+esc(t)+'</div><svg viewBox="0 0 260 200" width="260" height="200">'+
-    '<path d="M18 150 C-8 168 6 196 40 186" fill="none" stroke="#5a4232" stroke-width="9" stroke-linecap="round"/>'+
-    '<ellipse cx="110" cy="140" rx="82" ry="52" fill="#7a5a40"/><ellipse cx="96" cy="150" rx="52" ry="30" fill="#8e6c4e"/>'+
-    '<ellipse cx="185" cy="102" rx="46" ry="40" fill="#7a5a40"/>'+
-    '<circle cx="160" cy="68" r="10" fill="#6b4e37"/><circle cx="160" cy="68" r="5" fill="#a07858"/>'+
-    '<ellipse cx="222" cy="112" rx="20" ry="16" fill="#9b7b60"/><ellipse cx="236" cy="106" rx="6" ry="4.5" fill="#2b1d14"/>'+
-    '<circle cx="192" cy="90" r="6" fill="#1a120c"/><circle cx="194" cy="88" r="2" fill="#fff"/>'+
-    '<rect x="214" y="122" width="7" height="14" rx="2" fill="#e07a12"/><rect x="222" y="122" width="7" height="14" rx="2" fill="#e88a1e"/>'+
-    '<g stroke="#e9e1d4" stroke-width="1.3"><line x1="228" y1="112" x2="258" y2="104"/><line x1="228" y1="116" x2="258" y2="118"/><line x1="226" y1="120" x2="254" y2="130"/></g>'+
-    '<ellipse cx="70" cy="188" rx="16" ry="8" fill="#3b2a1e"/><ellipse cx="150" cy="188" rx="16" ry="8" fill="#3b2a1e"/></svg>'+
+var NUTRIA_CARTA={
+  inceppata:['La carta si è inceppata. Sono io. Sono incastrata qui dentro.','Apri lo sportello piano: ho gli occhiali.','Non tirare la carta di forza: ci sono anch\'io attaccata.'],
+  finita:['La carta è finita. Ammetto tutto: me la sono mangiata.','Carta esaurita. Era una pianta 1:100, molto saporita.','Metti un rotolo nuovo. Prometto di non toccarlo. Forse.']};
+function nutria(kind){if(document.getElementById('nutria'))return;
+  kind=kind||'superpoteri';
+  var t=kind=='superpoteri'?NUTRIA[NUTRIA_I++%NUTRIA.length]:NUTRIA_CARTA[kind][Math.floor(Math.random()*NUTRIA_CARTA[kind].length)];
+  var img={superpoteri:'superpoteri',inceppata:'inceppata',finita:'carta-finita'}[kind];
+  var d=document.createElement('div');d.id='nutria';
+  d.innerHTML='<div class="nb">'+esc(t)+(kind!='superpoteri'?'<div class="nh">'+(kind=='inceppata'?'Togli la carta inceppata dal plotter, poi riprendi la stampa.':'Carica un rotolo nuovo: la stampa riparte da sola.')+'</div>':'')+'</div>'+
+    '<img src="/art/'+img+'.jpg" alt="">'+
     '<button class="nx" title="Torna nel fosso">×</button>';
   document.body.appendChild(d);
   requestAnimationFrame(function(){d.classList.add('in')});
   function go(){d.classList.remove('in');setTimeout(function(){if(d.parentNode)d.parentNode.removeChild(d)},600)}
-  d.querySelector('.nx').onclick=go;setTimeout(go,9000);
+  d.querySelector('.nx').onclick=go;if(kind=='superpoteri')setTimeout(go,9000);
   $('superpoteri').checked=false}
+// carta inceppata o finita: la nutria compare una volta per episodio
+var NUTRIA_SEEN={};
+function checkNutria(reasons){if(SETTINGS&&SETTINGS.horror===false)return;
+  var r=(reasons||[]).join(' ').toLowerCase();
+  var k=/jam|incepp/.test(r)?'inceppata':(/media-empty|media-needed|carta esaurita|carta finita|manca la carta|carica la carta|out of paper/.test(r)?'finita':null);
+  if(!k){NUTRIA_SEEN={};return}
+  if(!NUTRIA_SEEN[k]){NUTRIA_SEEN[k]=1;nutria(k)}}
 // ---------- finestre di dialogo interne (identiche in app e browser)
 function dlg(msg,o){o=o||{};return new Promise(function(res){
   var bg=document.createElement('div');bg.className='modal';

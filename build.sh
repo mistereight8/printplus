@@ -30,6 +30,7 @@ lipo -create -output "$APPDIR/Contents/MacOS/$APP" "$OUT/$APP-x86_64" "$OUT/$APP
 cp Resources/Info.plist "$APPDIR/Contents/Info.plist"
 cp Resources/ui.html "$APPDIR/Contents/Resources/ui.html"
 cp Resources/Logo-*.png "$APPDIR/Contents/Resources/"
+cp Resources/art/art-*.jpg "$APPDIR/Contents/Resources/"
 # numero di versione = numero della compilazione su GitHub (la release v5.0.N)
 BUILD_N="${GITHUB_RUN_NUMBER:-0}"
 plutil -replace CFBundleVersion -string "$BUILD_N" "$APPDIR/Contents/Info.plist"

@@ -368,6 +368,11 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
             send(u.flatMap { try? Data(contentsOf: $0) }, "text/html; charset=utf-8")
             return
         }
+        if path.hasPrefix("/art/") {
+            let name = "art-" + (path as NSString).lastPathComponent.replacingOccurrences(of: ".jpg", with: "")
+            send(Bundle.main.url(forResource: name, withExtension: "jpg").flatMap { try? Data(contentsOf: $0) }, "image/jpeg")
+            return
+        }
         if path.hasPrefix("/logo/") {
             let name = (path as NSString).lastPathComponent.replacingOccurrences(of: ".png", with: "")
             send(Bundle.main.url(forResource: name, withExtension: "png").flatMap { try? Data(contentsOf: $0) }, "image/png")
