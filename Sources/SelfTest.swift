@@ -172,7 +172,7 @@ enum SelfTest {
                     let tag = on ? "corretto" : "originale"
                     print("AutoCAD \(tag):", (r["checks"] as? [[String: Any]])?.map { dstr($0["text"]) } ?? r)
                     guard let f = api.files[dstr(r["id"])], let p = f.doc.page(at: 0), let cg = p.pageRef else { fails += 1; continue }
-                    if on { try? FileManager.default.copyItem(at: f.url, to: out.appendingPathComponent("21_autocad_corretto.pdf")) }
+                    if on { try? FileManager.default.copyItem(at: f.url, to: out.appendingPathComponent("21_autocad_corretto.pdfx")) }
                     // punto trasparente (in alto a sinistra) e punto verde
                     func px(_ img: CGImage?, _ fx: Double, _ fy: Double) -> String {
                         guard let img = img, let d = img.dataProvider?.data, let b = CFDataGetBytePtr(d) else { return "?" }
@@ -189,6 +189,7 @@ enum SelfTest {
                         let (refs, pieces) = try api.refs(items, api.merged(["settings": st, "items": items]))
                         let sheets = try Layout.layout(pieces, api.merged(["settings": st, "items": items]))
                         try Composer.build(sheets, refs: refs, st: api.merged(["settings": st, "items": items]), to: pdfOut, label: "")
+                        try? FileManager.default.copyItem(at: pdfOut, to: pdfOut.appendingPathExtension("x"))
                         if let d2 = PDFDocument(url: pdfOut), let p2 = d2.page(at: 0), let cg2 = p2.pageRef {
                             let i2 = Adjust.image(p2, cg2, adj: [], maxPx: 1200)
                             print("  foglio composto: trasparente \(px(i2, 0.06, 0.15)) · verde \(px(i2, 0.3, 0.5))")
