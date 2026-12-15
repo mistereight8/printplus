@@ -137,6 +137,12 @@ body:not(.fogli) .fogli-only{display:none}
 #nutria .nb:after{content:"";position:absolute;right:40px;bottom:-11px;width:18px;height:18px;background:#fffdf7;border-right:1.5px solid #1d1d1b;border-bottom:1.5px solid #1d1d1b;transform:rotate(45deg)}
 #nutria .nx{position:absolute;top:-8px;right:-8px;width:24px;height:24px;border-radius:50%;border:1px solid #1d1d1b;background:#fff;cursor:pointer;line-height:20px}
 @keyframes nwob{from{transform:rotate(-2deg)}to{transform:rotate(2deg) translateY(-3px)}}
+#matrix{position:fixed;top:0;left:0;right:0;bottom:0;z-index:1001;background:#000;transition:opacity .5s}
+#matrix.out{opacity:0}
+#matrix canvas{position:absolute;top:0;left:0;width:100%;height:100%}
+#matrix .mt{position:absolute;left:8%;top:42%;font:22px Menlo,monospace;color:#b8ffc8;text-shadow:0 0 10px #22e35a;background:rgba(0,0,0,.6);padding:8px 14px}
+#matrix .mt:empty{display:none}
+#matrix .mh{position:absolute;right:16px;bottom:12px;font:11px Menlo,monospace;color:#1e9e44}
 #god{position:fixed;top:0;left:0;right:0;bottom:0;z-index:1000;background:radial-gradient(ellipse at 50% 40%,#2a1a08 0%,#07050a 70%);opacity:0;transition:opacity .9s;overflow:hidden}
 #god.in{opacity:1}
 #god .gstars i{position:absolute;width:3px;height:3px;border-radius:50%;background:#ffe9b8;box-shadow:0 0 6px #ffb84d;animation:gtw 2.6s ease-in-out infinite alternate}
@@ -204,7 +210,7 @@ body:not(.fogli) .fogli-only{display:none}
 <div class="app">
 <aside>
   <div class="logo"><img id="logo" src="/logo/Logo-signorotto.png" alt=""><div class="wordmark" id="wordmark">Print+</div></div>
-  <div class="mymeta">PRINT+ <span id="ver"></span></div>
+  <div class="mymeta" onclick="if(event.altKey)matrix()">PRINT+ <span id="ver"></span></div>
   <div class="slabel">Stampa</div>
   <nav>
     <button data-t="stampa" class="on"><span class="ic">P</span>Stampa</button>
@@ -1534,6 +1540,38 @@ function godMode(){if(document.getElementById('god'))return;
         '<div class="gs">Tranquillo, non ho mandato niente al plotter. Anche gli dèi hanno un budget di carta.</div><button class="gx">Torna mortale</button>';
         t.querySelector('.gx').onclick=close},500)}},60)};
 }
+// =====================================================================
+// MATRIX (tasto segreto): scrivi «matrix», oppure Alt+clic sulla versione in basso a sinistra
+// =====================================================================
+var MX_KEYS='';
+document.addEventListener('keydown',function(e){if(e.target&&/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+  MX_KEYS=(MX_KEYS+(e.key||'').toLowerCase()).slice(-6);if(MX_KEYS=='matrix'){MX_KEYS='';matrix()}});
+function matrix(){if(document.getElementById('matrix'))return;
+  var d=document.createElement('div');d.id='matrix';d.innerHTML='<canvas></canvas><div class="mt"></div><div class="mh">Esc per tornare alla realtà</div>';
+  document.body.appendChild(d);
+  var cv=d.querySelector('canvas'),dpr=devicePixelRatio||1,W=cv.width=innerWidth*dpr,H=cv.height=innerHeight*dpr,x=cv.getContext('2d');
+  var fs=16*dpr,cols=Math.ceil(W/fs),y=[],sp=[];for(var i=0;i<cols;i++){y.push(Math.random()*-60);sp.push(0.35+Math.random()*0.9)}
+  var chars='アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン0123456789+-=:%ΣΔ∅⌀±'.split('');
+  var words=['1:100','1:50','A0','A1','HP-GL/2','PDF','DWG','T650','CMYK','610','914','PRINT+','NUTRIA','SILE'];
+  var run=true,t0=performance.now();
+  function frame(){if(!run)return;
+    x.fillStyle='rgba(0,0,0,0.07)';x.fillRect(0,0,W,H);x.font=fs+'px Menlo, monospace';
+    for(var i=0;i<cols;i++){var ch=Math.random()<0.015?words[Math.floor(Math.random()*words.length)]:chars[Math.floor(Math.random()*chars.length)];
+      var py=y[i]*fs;x.fillStyle=Math.random()<0.08?'#d8ffd8':'#22e35a';
+      if(ch.length>1){for(var k=0;k<ch.length;k++)x.fillText(ch[k],i*fs,py+k*fs);y[i]+=ch.length*sp[i]}else{x.fillText(ch,i*fs,py)}
+      y[i]+=sp[i];if(py>H&&Math.random()>0.975)y[i]=Math.random()*-20}
+    requestAnimationFrame(frame)}
+  x.fillStyle='#000';x.fillRect(0,0,W,H);requestAnimationFrame(frame);
+  // messaggio scritto lettera per lettera
+  var lines=['Il plotter ti vede.','Ogni tavola è solo codice.','Il magenta non esiste. È lui che esiste in te.','Benvenuto nel rotolo.'],li=0,mt=d.querySelector('.mt');
+  function type(){if(!run||li>=lines.length)return;var s=lines[li++],k=0;mt.textContent='';
+    var tm=setInterval(function(){if(!run){clearInterval(tm);return}mt.textContent=s.slice(0,++k)+(k<s.length?'█':'');
+      if(k>=s.length){clearInterval(tm);setTimeout(type,1700)}},70)}
+  setTimeout(type,1200);
+  function close(){run=false;document.removeEventListener('keydown',key);d.classList.add('out');setTimeout(function(){if(d.parentNode)d.parentNode.removeChild(d)},500)}
+  function key(e){if(e.key=='Escape')close()}
+  document.addEventListener('keydown',key);d.addEventListener('dblclick',close);
+  setTimeout(function(){if(run)close()},30000)}
 // ---------- finestre di dialogo interne (identiche in app e browser)
 function dlg(msg,o){o=o||{};return new Promise(function(res){
   var bg=document.createElement('div');bg.className='modal';
