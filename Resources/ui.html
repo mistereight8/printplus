@@ -129,6 +129,13 @@ body:not(.fogli) .fogli-only{display:none}
 @keyframes ppr{from{transform:translateY(-58px)}to{transform:translateY(0)}}
 .vcol{display:none;align-items:center;gap:14px;padding:8px 14px;border-bottom:1px solid var(--rule);flex-wrap:wrap;font-size:12px}
 .vcol input[type=range]{width:130px;vertical-align:middle}
+#nutria{position:fixed;right:28px;bottom:-260px;z-index:998;transition:bottom .55s cubic-bezier(.3,1.5,.5,1);display:flex;flex-direction:column;align-items:flex-end}
+#nutria.in{bottom:10px}
+#nutria svg{animation:nwob 1.4s ease-in-out infinite alternate;transform-origin:50% 100%}
+#nutria .nb{max-width:320px;background:#fffdf7;color:#1d1d1b;border:1.5px solid #1d1d1b;padding:12px 14px;font:15px/1.35 var(--sans,inherit);margin-right:60px;position:relative;box-shadow:4px 4px 0 rgba(0,0,0,.15)}
+#nutria .nb:after{content:"";position:absolute;right:40px;bottom:-11px;width:18px;height:18px;background:#fffdf7;border-right:1.5px solid #1d1d1b;border-bottom:1.5px solid #1d1d1b;transform:rotate(45deg)}
+#nutria .nx{position:absolute;top:-8px;right:-8px;width:24px;height:24px;border-radius:50%;border:1px solid #1d1d1b;background:#fff;cursor:pointer;line-height:20px}
+@keyframes nwob{from{transform:rotate(-2deg)}to{transform:rotate(2deg) translateY(-3px)}}
 #horror{position:fixed;top:0;left:0;right:0;bottom:0;z-index:999;pointer-events:auto}
 #horror canvas{position:absolute;top:0;left:0;width:100%;height:100%}
 #horror .hz{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;transition:opacity 1.4s;text-align:center;padding:40px}
@@ -248,7 +255,8 @@ body:not(.fogli) .fogli-only{display:none}
     <label><input type="checkbox" class="opt" id="label"> Etichetta commessa/data</label>
     <label title="Segni sul bordo per piegare la tavola in formato A4 (210 × 297) con il cartiglio davanti"><input type="checkbox" class="opt" id="foldmarks"> Segni di piegatura A4</label><br>
     <label title="Barra di 100 mm e barre di scala in fondo al foglio: si misura con il righello per scoprire se la stampa è stata ridimensionata"><input type="checkbox" class="opt" id="scaleguard"> Controllo scala (barra da 100 mm)</label>
-    <label title="Linee di taglio dritte da bordo a bordo, numerate nell'ordine, per la taglierina"><input type="checkbox" class="opt" id="guillotine"> Tagli a ghigliottina numerati</label><br>
+    <label title="Linee di taglio dritte da bordo a bordo, numerate nell'ordine, per la taglierina"><input type="checkbox" class="opt" id="guillotine"> Tagli a ghigliottina numerati</label>
+    <label title="Sblocca le funzioni nascoste della stampante"><input type="checkbox" id="superpoteri" onchange="if(this.checked)nutria()"> Superpoteri</label><br>
     <div class="row" style="margin:2px 0 10px"><button class="btn small rbtn" id="stampbtn" onclick="toggleStamp()">Timbro: spento</button>
       <input type="checkbox" class="opt" id="stamp" style="display:none"><span class="hint">testo, data e scala sulle tavole</span></div>
     <div id="stampopts" style="display:none;margin:-2px 0 10px;padding-left:10px;border-left:2px solid var(--ink)">
@@ -1446,6 +1454,36 @@ function horror(key){var H=HORROR[key]||HORROR.magenta;if(document.getElementByI
   requestAnimationFrame(frame);
   if(dark)d.classList.add('dark');
   d.querySelector('.hb').onclick=function(){d.classList.add('out');setTimeout(function(){if(d.parentNode)d.parentNode.removeChild(d)},700)}}
+// =====================================================================
+// Superpoteri (tasto segreto): arriva la nutria del Sile
+// =====================================================================
+var NUTRIA=['Ma secondo te che cazzo di superpotere ha una stampante?',
+  'Superpotere attivato: ora stampa esattamente come prima.',
+  'Vola? No. Legge nel pensiero? No. Inceppa la carta? Ah, quello sì.',
+  'Il suo superpotere è finire il magenta il venerdì alle sei di sera.',
+  'Io rosicchio gli argini del Sile. Lei rosicchia i tuoi metri di carta. Ognuno ha i suoi poteri.',
+  'Un superpotere ce l\'ha già: trasformare un PDF bianco in una tavola nera.',
+  'Spunta pure. Io intanto torno nel fosso.',
+  'Il vero superpotere sarebbe consegnare in Comune senza integrazioni. Non esiste.'];
+var NUTRIA_I=Math.floor(Math.random()*NUTRIA.length);
+function nutria(){if(document.getElementById('nutria'))return;
+  var t=NUTRIA[NUTRIA_I++%NUTRIA.length],d=document.createElement('div');d.id='nutria';
+  d.innerHTML='<div class="nb">'+esc(t)+'</div><svg viewBox="0 0 260 200" width="260" height="200">'+
+    '<path d="M18 150 C-8 168 6 196 40 186" fill="none" stroke="#5a4232" stroke-width="9" stroke-linecap="round"/>'+
+    '<ellipse cx="110" cy="140" rx="82" ry="52" fill="#7a5a40"/><ellipse cx="96" cy="150" rx="52" ry="30" fill="#8e6c4e"/>'+
+    '<ellipse cx="185" cy="102" rx="46" ry="40" fill="#7a5a40"/>'+
+    '<circle cx="160" cy="68" r="10" fill="#6b4e37"/><circle cx="160" cy="68" r="5" fill="#a07858"/>'+
+    '<ellipse cx="222" cy="112" rx="20" ry="16" fill="#9b7b60"/><ellipse cx="236" cy="106" rx="6" ry="4.5" fill="#2b1d14"/>'+
+    '<circle cx="192" cy="90" r="6" fill="#1a120c"/><circle cx="194" cy="88" r="2" fill="#fff"/>'+
+    '<rect x="214" y="122" width="7" height="14" rx="2" fill="#e07a12"/><rect x="222" y="122" width="7" height="14" rx="2" fill="#e88a1e"/>'+
+    '<g stroke="#e9e1d4" stroke-width="1.3"><line x1="228" y1="112" x2="258" y2="104"/><line x1="228" y1="116" x2="258" y2="118"/><line x1="226" y1="120" x2="254" y2="130"/></g>'+
+    '<ellipse cx="70" cy="188" rx="16" ry="8" fill="#3b2a1e"/><ellipse cx="150" cy="188" rx="16" ry="8" fill="#3b2a1e"/></svg>'+
+    '<button class="nx" title="Torna nel fosso">×</button>';
+  document.body.appendChild(d);
+  requestAnimationFrame(function(){d.classList.add('in')});
+  function go(){d.classList.remove('in');setTimeout(function(){if(d.parentNode)d.parentNode.removeChild(d)},600)}
+  d.querySelector('.nx').onclick=go;setTimeout(go,9000);
+  $('superpoteri').checked=false}
 // ---------- finestre di dialogo interne (identiche in app e browser)
 function dlg(msg,o){o=o||{};return new Promise(function(res){
   var bg=document.createElement('div');bg.className='modal';
