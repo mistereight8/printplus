@@ -20,6 +20,8 @@ jobs:
           echo "Uso $X"
           sudo xcode-select -s "$X/Contents/Developer"
 
+      - name: Controlla la sintassi dell'interfaccia
+        run: node -e "const s=require('fs').readFileSync('Resources/ui.html','utf8');new Function(s.match(/<script>([\s\S]*)<\/script>/)[1]);console.log('ui.html OK')"
       - name: Compila
         run: |
           chmod +x build.sh

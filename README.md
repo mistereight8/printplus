@@ -75,3 +75,11 @@ lo impagina in diversi modi e salva le immagini dei fogli nell'artefatto *selfte
 - Clic su un foglio: anteprima reale, piegatura 3D (in 2, 3, 4 e A4 UNI), controluce, scala umana, confronto formati.
 - Pacco per il Comune: strati e spessore delle tavole piegate in A4.
 - Plotter animato durante la stampa. E un tasto segreto.
+
+## Novità 5.3 — prova A4, X-Ray, sostitutiva, controllo scala
+- Prova A4 intelligente: i punti critici della tavola (testi, linee sottili, retini, render) in scala di stampa su un A4.
+- X-Ray nel visore: immagini con i dpi effettivi, testi piccoli, trasparenze, font, numero di tracciati.
+- Stampa sostitutiva: porzione con sovrapposizione, linea di taglio e crocini di registro.
+- Controllo scala: barra da 100 mm e barre di scala in fondo al foglio.
+- Tagli a ghigliottina numerati; colore selettivo per zone; Magic Layout; Scanner per schizzi; tavola a parete e sul tavolo.
+- Correzione automatica dei PDF di AutoCAD con campiture trasparenti.
