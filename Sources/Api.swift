@@ -268,6 +268,8 @@ final class Api {
             if let c = crop { key += String(format: ":c%.1f,%.1f,%.1f,%.1f", c.minX, c.minY, c.width, c.height) }
             if !dets.isEmpty { key += ":d" + dets.map { String(format: "%.1f,%.1f,%.1f,%.2f,%.1f,%.1f", $0.cx, $0.cy, $0.r, $0.k, $0.tx, $0.ty) }.joined(separator: ";") }
             if dbool(it["fold"]) { key += ":f" }
+            let raster = dbool(it["raster"])
+            if raster { key += ":r" }
             var adj: [Double] = []
             if let a = it["adj"] as? [Any], a.count >= 2 {
                 adj = a.map { dnum($0) }
@@ -277,7 +279,7 @@ final class Api {
             key += ":n\(n)"
             refs[key] = Ref(file: f, page: idx, w: cw, h: ch, fmt: crop == nil ? pg.fmt : "porzione", urot: urot, mh: mh, mv: mv,
                             bw: e.bw, bh: e.bh, s: e.s, ox: e.ox, oy: e.oy, scale: scale, pw: pg.w, ph: pg.h,
-                            crop: crop, details: dets, fold: dbool(it["fold"]), number: "TAV. \(n + 1)/\(items.count)", adj: adj)
+                            crop: crop, details: dets, fold: dbool(it["fold"]), number: "TAV. \(n + 1)/\(items.count)", adj: adj, raster: raster)
             pieces.append(Piece(ref: key, bw: e.bw, bh: e.bh, copies: max(1, Int(dnum(it["copies"], 1))),
                                 name: "\(f.name) p.\(idx + 1)"))
         }

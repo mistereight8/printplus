@@ -87,6 +87,8 @@ enum SelfTest {
               ["file": id, "page": 1, "copies": 1, "scale": "100", "rot": 0, "crop": [20, 20, 400, 250]]]),
             ("16_correzione_colore", ["nesting": false, "orient": "pdf"],
              [["file": id, "page": 1, "copies": 1, "scale": "pct:50", "rot": 0, "adj": [0.15, 1.3, 0.4]]]),
+            ("20_come_immagine", ["nesting": false, "orient": "pdf"],
+             [["file": id, "page": 1, "copies": 1, "scale": "pct:50", "rot": 0, "raster": true]]),
             ("04_rotazioni_specchi", ["nesting": false, "orient": "pdf"],
              items([1: ["rot": 90], 2: ["mh": true], 3: ["mv": true], 4: ["rot": 180, "mh": true], 5: ["scale": "fit:A3"]])),
         ]

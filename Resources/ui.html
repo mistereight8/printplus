@@ -526,7 +526,9 @@ function renderChecks(){
   var ks=Object.keys(CHECKS).filter(function(k){return items.some(function(i){return i.file==k})});
   $('checks').innerHTML=ks.map(function(k){var c=CHECKS[k];
     return '<div class="checks"><div class="row"><b>Controllo di '+esc(c.name)+'</b><div class="spacer"></div><button class="x" title="Nascondi" onclick="delete CHECKS[\''+k+'\'];renderChecks()">×</button></div>'+
-      c.list.map(function(x){return '<div class="'+(x.level=='err'?'err':'hint')+'">'+(x.level=='err'?'⚠︎ ':'')+(x.page?'p.'+x.page+' — ':'')+esc(x.text)+'</div>'}).join('')+'</div>'}).join('')}
+      c.list.map(function(x){return '<div class="'+(x.level=='err'?'err':'hint')+'">'+(x.level=='err'?'⚠︎ ':'')+(x.page?'p.'+x.page+' — ':'')+esc(x.text)+
+        (x.kind=='transp'?' <button class="btn small" onclick="comeImmagine(\''+k+'\','+x.page+')">Stampa come immagine</button>':'')+'</div>'}).join('')+'</div>'}).join('')}
+function comeImmagine(f,pg){items.forEach(function(i){if(i.file==f&&i.page==pg)i.raster=true});renderItems();relayout()}
 // ---------- HP-GL/2: inviati così come sono
 var RAWS=[];
 window.__raw=function(r){RAWS.push(r);renderRaws()};
@@ -586,7 +588,7 @@ function renderItems(){
     return '<div class="item"><input type="checkbox" '+(it.sel?'checked':'')+' onchange="items['+k+'].sel=this.checked;renderItems();relayout()">'+
       '<img src="/thumb/'+it.file+'/'+it.page+'.png" title="Apri nel visore (zoom, misure, porzioni, dettagli)" ondblclick="visore('+k+')" style="cursor:zoom-in;'+(it.crop?'outline:1px dashed var(--ink);':'')+'transform:rotate('+it.rot+'deg) scale('+(it.mh?-1:1)+','+(it.mv?-1:1)+')" onerror="this.outerHTML=\'<div class=ph></div>\'">'+
       '<div><div class="nm">'+esc(it.name)+' <span class="meta">p.'+it.page+'</span></div>'+
-      '<div class="meta"><span class="tag'+(it.fmt=='fuori formato'?' ff':'')+'">'+esc(it.fmt)+'</span>'+(it.rot%180?num(it.h)+' × '+num(it.w):num(it.w)+' × '+num(it.h))+' mm'+(it.rot?' <span class="tag rot">'+it.rot+'°</span>':'')+(it.mh?' <span class="tag rot">specchio ⇋</span>':'')+(it.mv?' <span class="tag rot">specchio ⇅</span>':'')+(it.crop&&it.fmt!='porzione'?' <span class="tag rot">porzione</span>':'')+(it.adj?' <span class="tag rot">colore</span>':'')+(it.quality?' <span class="tag rot">qualità '+({3:'bozza',4:'normale',5:'alta'}[it.quality]||it.quality)+'</span>':'')+((it.details||[]).length?' <span class="tag rot">'+it.details.length+' dettagl'+(it.details.length==1?'io':'i')+'</span>':'')+'</div></div>'+
+      '<div class="meta"><span class="tag'+(it.fmt=='fuori formato'?' ff':'')+'">'+esc(it.fmt)+'</span>'+(it.rot%180?num(it.h)+' × '+num(it.w):num(it.w)+' × '+num(it.h))+' mm'+(it.rot?' <span class="tag rot">'+it.rot+'°</span>':'')+(it.mh?' <span class="tag rot">specchio ⇋</span>':'')+(it.mv?' <span class="tag rot">specchio ⇅</span>':'')+(it.crop&&it.fmt!='porzione'?' <span class="tag rot">porzione</span>':'')+(it.adj?' <span class="tag rot">colore</span>':'')+(it.raster?' <span class="tag rot">come immagine</span>':'')+(it.quality?' <span class="tag rot">qualità '+({3:'bozza',4:'normale',5:'alta'}[it.quality]||it.quality)+'</span>':'')+((it.details||[]).length?' <span class="tag rot">'+it.details.length+' dettagl'+(it.details.length==1?'io':'i')+'</span>':'')+'</div></div>'+
       '<div class="ctl"><input type="number" min="1" value="'+it.copies+'" title="Copie" onchange="items['+k+'].copies=Math.max(1,parseInt(this.value)||1);relayout()">'+
       '<select onchange="setScale('+k+',this.value)">'+scaleOptions(it.scale)+'</select>'+
       '<select title="Rotazione" onchange="items['+k+'].rot=parseInt(this.value);renderItems();relayout()">'+[0,90,180,270].map(function(r){return '<option value="'+r+'"'+(it.rot==r?' selected':'')+'>'+(r==0?'0°':r==90?'90° ↻':r==180?'180°':'270° ↺')+'</option>'}).join('')+'</select>'+
@@ -658,7 +660,7 @@ $('alltrans').onchange=function(){var v=this.value;if(!v)return;items.forEach(fu
 function selAll(b){items.forEach(function(i){i.sel=b});renderItems();relayout()}
 function svuota(){items=[];RAWS=[];CHECKS={};renderRaws();renderChecks();renderItems();relayout();$('out').style.display='none'}
 function selected(){return items.filter(function(i){return i.sel}).map(function(i){var o={file:i.file,page:i.page,copies:i.copies,scale:i.scale,rot:i.rot,mh:i.mh,mv:i.mv};
-  if(i.printer)o.printer=i.printer;if(i.crop)o.crop=i.crop;if(i.details&&i.details.length)o.details=i.details;if(i.adj)o.adj=i.adj;if(i.quality)o.quality=i.quality;return o})}
+  if(i.printer)o.printer=i.printer;if(i.crop)o.crop=i.crop;if(i.details&&i.details.length)o.details=i.details;if(i.adj)o.adj=i.adj;if(i.raster)o.raster=true;if(i.quality)o.quality=i.quality;return o})}
 
 // ---------- impaginazione
 function relayout(keep){
@@ -886,6 +888,7 @@ function visore(k){
     '<div class="vcol" id="vcol">Luminosità <input type="range" id="c_b" min="-30" max="30" value="0"> Contrasto <input type="range" id="c_c" min="50" max="180" value="100">'+
     ' Saturazione <input type="range" id="c_s" min="0" max="200" value="100"> <label style="margin:0"><input type="checkbox" id="c_cmp"> prima | dopo</label>'+
     ' <button class="btn small" id="c_0">Azzera</button> <select id="c_v"></select> <button class="btn small" id="c_pv" title="Foglio di prova con 9 combinazioni di luminosità e contrasto">Prova 3×3 varianti</button>'+
+    ' <label style="margin:0" title="Appiattisce trasparenze e fusioni: risolve fondi neri o colori invertiti in stampa"><input type="checkbox" id="c_r"> stampa come immagine</label>'+
     ' <span style="margin-left:auto">Qualità di questa tavola <select id="c_q"><option value="">come le altre</option><option value="3">Bozza</option><option value="4">Normale</option><option value="5">Alta</option></select></span></div>'+
     '<div class="vwrap"><div class="vstage"><img><img class="vorig" style="display:none;clip-path:inset(0 50% 0 0);-webkit-clip-path:inset(0 50% 0 0)"><svg xmlns="http://www.w3.org/2000/svg"></svg></div><div class="loupe"></div></div>'+
     '<div class="vinfo"><span id="vmsg"></span><div class="spacer"></div><span id="vpos"></span></div>';
@@ -908,6 +911,7 @@ function visore(k){
   q('#c_0').onclick=function(){it.adj=null;colUI()};
   q('#c_v').onchange=function(){if(this.value==='')return;it.adj=LASTVAR[+this.value].slice();colUI()};
   q('#c_q').onchange=function(){it.quality=this.value||null};
+  q('#c_r').checked=!!it.raster;q('#c_r').onchange=function(){it.raster=this.checked||null};
   q('#c_cmp').onchange=function(){orig.style.display=this.checked?'block':'none'};
   q('#vcolb').onclick=function(){var on=!this.classList.contains('on');this.classList.toggle('on',on);q('#vcol').style.display=on?'flex':'none';setTimeout(fit,0)};
   q('#c_pv').onclick=function(){msg('Composizione della prova varianti…');

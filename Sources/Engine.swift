@@ -130,6 +130,7 @@ struct Ref {
     var fold: Bool = false      // segni di piega A4
     var number: String = ""     // numerazione "Tav. 3/12"
     var adj: [Double] = []      // luminosità, contrasto, saturazione (vuoto = nessuna correzione)
+    var raster: Bool = false    // stampa come immagine: appiattisce trasparenze e fusioni
 }
 
 /// Dettaglio a lente: cerchio (cx, cy, r) della pagina ingrandito k volte con centro in (tx, ty). Misure in mm dalla pagina.
@@ -471,7 +472,7 @@ enum Composer {
         ctx.saveGState()
         ctx.concatenate(pre)
         ctx.clip(to: page.bounds(for: .cropBox))
-        if !r.adj.isEmpty, let img = Adjust.image(page, cg, adj: r.adj) {
+        if !r.adj.isEmpty || r.raster, let img = Adjust.image(page, cg, adj: r.adj.isEmpty ? [] : r.adj, maxPx: 9000, dpi: r.raster ? 300 : 200) {
             ctx.interpolationQuality = .high
             ctx.draw(img, in: page.bounds(for: .cropBox))
         } else {

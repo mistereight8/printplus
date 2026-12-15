@@ -89,6 +89,10 @@ enum Checks {
                                 "text": "Immagine a bassa risoluzione: circa \(worst) dpi se occupa tutta la tavola (consigliati almeno 150)"])
                 }
             }
+            if i < 80 && hasTransparency(res) {
+                out.append(["page": i + 1, "level": "warn", "kind": "transp",
+                            "text": "Contiene trasparenze o fusioni: se la stampa esce con fondi neri o colori sbagliati usa «Stampa come immagine»"])
+            }
             if i < 30 && isBlank(page) {
                 out.append(["page": i + 1, "level": "warn", "text": "Pagina vuota"])
             }
@@ -104,6 +108,38 @@ enum Checks {
             }
         }
         return out
+    }
+
+    /// Trasparenze: ExtGState con SMask, CA/ca < 1 o fusione non Normal; gruppi di trasparenza; immagini con SMask.
+    static func hasTransparency(_ res: CGPDFDictionaryRef, depth: Int = 0) -> Bool {
+        if depth > 3 { return false }
+        var found = false
+        if let gs = dict(res, "ExtGState") {
+            CGPDFDictionaryApplyBlock(gs, { _, obj, _ in
+                var d: CGPDFDictionaryRef?
+                guard CGPDFObjectGetValue(obj, .dictionary, &d), let g = d else { return true }
+                var o: CGPDFObjectRef?
+                if CGPDFDictionaryGetObject(g, "SMask", &o), let oo = o, CGPDFObjectGetType(oo) == .dictionary { found = true }
+                if let bm = Checks.name(g, "BM"), bm != "Normal", bm != "Compatible" { found = true }
+                var a: CGPDFReal = 1
+                if CGPDFDictionaryGetNumber(g, "ca", &a), a < 0.999 { found = true }
+                if CGPDFDictionaryGetNumber(g, "CA", &a), a < 0.999 { found = true }
+                return !found
+            }, nil)
+        }
+        if found { return true }
+        if let xo = dict(res, "XObject") {
+            CGPDFDictionaryApplyBlock(xo, { _, obj, _ in
+                var st: CGPDFStreamRef?
+                guard CGPDFObjectGetValue(obj, .stream, &st), let s = st, let sd = CGPDFStreamGetDictionary(s) else { return true }
+                var sm: CGPDFStreamRef?
+                if CGPDFDictionaryGetStream(sd, "SMask", &sm) { found = true; return false }
+                if let g = Checks.dict(sd, "Group"), Checks.name(g, "S") == "Transparency" { found = true; return false }
+                if let r2 = Checks.dict(sd, "Resources"), Checks.hasTransparency(r2, depth: depth + 1) { found = true; return false }
+                return true
+            }, nil)
+        }
+        return found
     }
 
     static func isBlank(_ page: PDFPage) -> Bool {
