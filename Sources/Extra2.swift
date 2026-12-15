@@ -34,7 +34,7 @@ enum SmartProof {
         var lum = [UInt8](repeating: 255, count: W * H), sat = [UInt8](repeating: 0, count: W * H)
         for y in 0..<H {
             for x in 0..<W {
-                let i = ((H - 1 - y) * W + x) * 4
+                let i = (y * W + x) * 4   // la prima riga in memoria è quella in alto
                 let R = Int(px[i]), G = Int(px[i + 1]), B = Int(px[i + 2])
                 lum[y * W + x] = UInt8((R * 299 + G * 587 + B * 114) / 1000)
                 sat[y * W + x] = UInt8(max(R, G, B) - min(R, G, B))

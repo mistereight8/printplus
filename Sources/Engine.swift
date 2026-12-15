@@ -693,9 +693,9 @@ enum Composer {
         }
         ctx.strokePath()
         for i in stride(from: 0, to: 100, by: 20) { ctx.fill(CGRect(x: x0 + CGFloat(i) * MM, y: y0 - 1 * MM, width: 10 * MM, height: 1 * MM)) }
-        drawText(ctx, "CONTROLLO SCALA: questa barra deve misurare esattamente 100 mm (±0,5). Se è diversa, la stampa è stata ridimensionata.",
-                 at: CGPoint(x: x0, y: y0 + h + 1.2 * MM), size: 6)
-        var x = x0 + L + 8 * MM
+        let cap = "CONTROLLO SCALA — questa barra deve misurare 100 mm (±0,5): se no, la stampa è stata ridimensionata"
+        drawText(ctx, cap, at: CGPoint(x: x0, y: y0 + h + 1.2 * MM), size: 6)
+        var x = x0 + max(L, textWidth(cap, size: 6)) + 8 * MM
         for (name, n) in items where n > 0 {
             // barra di scala: 1, 5, 10 o 50 m a seconda della scala
             let metres: Double = n <= 25 ? 1 : (n <= 100 ? 5 : (n <= 500 ? 10 : 50))
