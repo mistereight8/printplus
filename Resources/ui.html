@@ -271,6 +271,7 @@ body:not(.fogli) .fogli-only{display:none}
     <div class="row" style="margin-bottom:12px">
       <label style="margin:0">Stampante <select class="opt" id="printer" style="min-width:220px"></select></label>
       <select id="ptype" title="Tipo di stampante"><option value="rotolo">Plotter a rotolo</option><option value="fogli">Stampante a fogli</option></select>
+      <label style="margin:0" id="rollbox">Rotolo <select id="roll" title="Larghezza del rotolo caricato"><option value="610">610 mm (24")</option><option value="914">914 mm (36")</option><option value="altro">altra…</option></select></label>
       <label style="margin:0" class="fogli-only">Carta <select id="paper"><option value="auto">Automatica (A4 o A3)</option><option value="A4">A4</option><option value="A3">A3</option><option value="A3+">A3+</option></select></label>
       <label style="margin:0" class="fogli-only">Pagine per foglio <select id="nup"><option value="1">1</option><option value="2">2</option><option value="4">4</option>
         <option value="6">6</option><option value="8">8</option><option value="9">9</option><option value="16">16</option></select></label>
@@ -434,7 +435,14 @@ Array.prototype.forEach.call(document.querySelectorAll('.pcfg'),function(e){e.ad
 function showPtype(){var c=PCFG[$('printer').value]||{type:'rotolo',paper:'auto'};
   $('nup').value=String(c.nup||1);$('sides').value=c.sides||'one-sided';$('tile').checked=!!c.tile;$('overlap').value=(c.overlap==null?10:c.overlap);
   $('ptype').value=c.type;$('paper').value=c.paper;document.body.classList.toggle('fogli',c.type=='fogli');
-  $('prevtitle').textContent=c.type=='fogli'?'Anteprima dei fogli':'Anteprima sul rotolo'}
+  $('prevtitle').textContent=c.type=='fogli'?'Anteprima dei fogli':'Anteprima sul rotolo';
+  $('rollbox').style.display=c.type=='fogli'?'none':'';var w=String(c.roll_width||914),r=$('roll');
+  if(!Array.prototype.some.call(r.options,function(o){return o.value==w})){var o=document.createElement('option');o.value=w;o.textContent=w+' mm';r.insertBefore(o,r.lastChild)}
+  r.value=w;r._last=w}
+$('roll').onchange=function(){var r=this,v=r.value;
+  if(v=='altro'){dlg('Larghezza del rotolo in mm:',{input:r._last||'914',cancel:true}).then(function(x){var n=parseFloat(String(x||'').replace(',','.'));
+    if(!n||n<100||n>1200){r.value=r._last;return}saveCfg($('printer').value,{roll_width:n})});return}
+  saveCfg($('printer').value,{roll_width:parseFloat(v)})};
 function savePtype(){var p=$('printer').value;saveCfg(p,{type:$('ptype').value,paper:$('paper').value})}
 $('ptype').onchange=savePtype;$('paper').onchange=savePtype;
 $('nup').onchange=function(){saveCfg($('printer').value,{nup:parseInt(this.value)})};
