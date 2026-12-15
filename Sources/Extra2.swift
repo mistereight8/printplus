@@ -374,6 +374,68 @@ final class XRay {
 
     static func me(_ i: UnsafeMutableRawPointer?) -> XRay { return Unmanaged<XRay>.fromOpaque(i!).takeUnretainedValue() }
 
+    static func handleDo(_ s: CGPDFScannerRef, _ i: UnsafeMutableRawPointer?) {
+            var name: UnsafePointer<Int8>?
+            CGPDFScannerPopName(s, &name)
+            let x = XRay.me(i)
+            guard let n = name, let r = x.res.last else { return }
+            var xd: CGPDFDictionaryRef?, st: CGPDFStreamRef?
+            guard CGPDFDictionaryGetDictionary(r, "XObject", &xd), let xd = xd, CGPDFDictionaryGetStream(xd, n, &st), let st = st,
+                  let d = CGPDFStreamGetDictionary(st) else { return }
+            var sub: UnsafePointer<Int8>?
+            CGPDFDictionaryGetName(d, "Subtype", &sub)
+            let subtype = sub.map { String(cString: $0) } ?? ""
+            if subtype == "Image" {
+                var w: CGPDFInteger = 0, h: CGPDFInteger = 0
+                CGPDFDictionaryGetInteger(d, "Width", &w); CGPDFDictionaryGetInteger(d, "Height", &h)
+                let m = x.cur
+                let ux = sqrt(m.a * m.a + m.b * m.b), uy = sqrt(m.c * m.c + m.d * m.d)
+                let inW: CGFloat = max(ux / 72, 0.001), inH: CGFloat = max(uy / 72, 0.001)
+                let dW: CGFloat = CGFloat(w) / inW, dH: CGFloat = CGFloat(h) / inH
+                let dpi = Double(min(dW, dH))
+                let b = CGRect(x: 0, y: 0, width: 1, height: 1).applying(m)
+                let a = x.toMM(CGPoint(x: b.minX, y: b.minY)), c = x.toMM(CGPoint(x: b.maxX, y: b.maxY))
+                var sm: CGPDFStreamRef?
+                let mask = CGPDFDictionaryGetStream(d, "SMask", &sm)
+                var e: [String: Any] = [:]
+                e["x"] = Double(min(a.x, c.x)); e["y"] = Double(min(a.y, c.y))
+                e["w"] = Double(abs(c.x - a.x)); e["h"] = Double(abs(c.y - a.y))
+                e["px"] = "\(w)×\(h)"; e["dpi"] = Int(dpi.rounded()); e["mask"] = mask
+                x.images.append(e)
+                if mask || x.alpha { x.transparent.append(b) }
+            } else if subtype == "Form", x.depth < 6 {
+                var mtx: CGPDFArrayRef?
+                let saved = x.cur
+                if CGPDFDictionaryGetArray(d, "Matrix", &mtx), let a = mtx, CGPDFArrayGetCount(a) == 6 {
+                    var v = [CGPDFReal](repeating: 0, count: 6)
+                    for k in 0..<6 { CGPDFArrayGetNumber(a, k, &v[k]) }
+                    x.cur = CGAffineTransform(a: v[0], b: v[1], c: v[2], d: v[3], tx: v[4], ty: v[5]).concatenating(x.cur)
+                }
+                var fr: CGPDFDictionaryRef?
+                let has = CGPDFDictionaryGetDictionary(d, "Resources", &fr)
+                if has, let fr = fr { x.res.append(fr) }
+                var g: CGPDFDictionaryRef?
+                if CGPDFDictionaryGetDictionary(d, "Group", &g), let g = g {
+                    var gs: UnsafePointer<Int8>?
+                    if CGPDFDictionaryGetName(g, "S", &gs), let q = gs, String(cString: q) == "Transparency", x.alpha {
+                        var bb: CGPDFArrayRef?
+                        if CGPDFDictionaryGetArray(d, "BBox", &bb), let bb = bb {
+                            var v = [CGPDFReal](repeating: 0, count: 4)
+                            for k in 0..<4 { CGPDFArrayGetNumber(bb, k, &v[k]) }
+                            x.transparent.append(CGRect(x: v[0], y: v[1], width: v[2] - v[0], height: v[3] - v[1]).applying(x.cur))
+                        }
+                    }
+                }
+                x.depth += 1
+                let cs2 = CGPDFContentStreamCreateWithStream(st, has ? fr! : r, nil)
+                x.run(cs2)
+                CGPDFContentStreamRelease(cs2)
+                x.depth -= 1
+                if has { _ = x.res.popLast() }
+                x.cur = saved
+            }
+            }
+
     func run(_ cs: CGPDFContentStreamRef) {
         guard let table = CGPDFOperatorTableCreate() else { return }
         CGPDFOperatorTableSetCallback(table, "q") { _, i in let x = XRay.me(i); x.stack.append(x.cur) }
@@ -435,62 +497,7 @@ final class XRay {
                 if CGPDFDictionaryGetObject(g, "SMask", &o), let oo = o, CGPDFObjectGetType(oo) == .dictionary { x.alpha = true }
             }
         }
-        CGPDFOperatorTableSetCallback(table, "Do") { s, i in
-            var name: UnsafePointer<Int8>?
-            CGPDFScannerPopName(s, &name)
-            let x = XRay.me(i)
-            guard let n = name, let r = x.res.last else { return }
-            var xd: CGPDFDictionaryRef?, st: CGPDFStreamRef?
-            guard CGPDFDictionaryGetDictionary(r, "XObject", &xd), let xd = xd, CGPDFDictionaryGetStream(xd, n, &st), let st = st,
-                  let d = CGPDFStreamGetDictionary(st) else { return }
-            var sub: UnsafePointer<Int8>?
-            CGPDFDictionaryGetName(d, "Subtype", &sub)
-            let subtype = sub.map { String(cString: $0) } ?? ""
-            if subtype == "Image" {
-                var w: CGPDFInteger = 0, h: CGPDFInteger = 0
-                CGPDFDictionaryGetInteger(d, "Width", &w); CGPDFDictionaryGetInteger(d, "Height", &h)
-                let m = x.cur
-                let ux = sqrt(m.a * m.a + m.b * m.b), uy = sqrt(m.c * m.c + m.d * m.d)
-                let dpi = Double(min(CGFloat(w) / max(ux / 72, 0.001), CGFloat(h) / max(uy / 72, 0.001)))
-                let b = CGRect(x: 0, y: 0, width: 1, height: 1).applying(m)
-                let a = x.toMM(CGPoint(x: b.minX, y: b.minY)), c = x.toMM(CGPoint(x: b.maxX, y: b.maxY))
-                var sm: CGPDFStreamRef?
-                let mask = CGPDFDictionaryGetStream(d, "SMask", &sm)
-                x.images.append(["x": Double(min(a.x, c.x)), "y": Double(min(a.y, c.y)), "w": Double(abs(c.x - a.x)), "h": Double(abs(c.y - a.y)),
-                                 "px": "\(w)×\(h)", "dpi": Int(dpi.rounded()), "mask": mask])
-                if mask || x.alpha { x.transparent.append(b) }
-            } else if subtype == "Form", x.depth < 6 {
-                var mtx: CGPDFArrayRef?
-                let saved = x.cur
-                if CGPDFDictionaryGetArray(d, "Matrix", &mtx), let a = mtx, CGPDFArrayGetCount(a) == 6 {
-                    var v = [CGPDFReal](repeating: 0, count: 6)
-                    for k in 0..<6 { CGPDFArrayGetNumber(a, k, &v[k]) }
-                    x.cur = CGAffineTransform(a: v[0], b: v[1], c: v[2], d: v[3], tx: v[4], ty: v[5]).concatenating(x.cur)
-                }
-                var fr: CGPDFDictionaryRef?
-                let has = CGPDFDictionaryGetDictionary(d, "Resources", &fr)
-                if has, let fr = fr { x.res.append(fr) }
-                var g: CGPDFDictionaryRef?
-                if CGPDFDictionaryGetDictionary(d, "Group", &g), let g = g {
-                    var gs: UnsafePointer<Int8>?
-                    if CGPDFDictionaryGetName(g, "S", &gs), let q = gs, String(cString: q) == "Transparency", x.alpha {
-                        var bb: CGPDFArrayRef?
-                        if CGPDFDictionaryGetArray(d, "BBox", &bb), let bb = bb {
-                            var v = [CGPDFReal](repeating: 0, count: 4)
-                            for k in 0..<4 { CGPDFArrayGetNumber(bb, k, &v[k]) }
-                            x.transparent.append(CGRect(x: v[0], y: v[1], width: v[2] - v[0], height: v[3] - v[1]).applying(x.cur))
-                        }
-                    }
-                }
-                x.depth += 1
-                let cs2 = CGPDFContentStreamCreateWithStream(st, has ? fr! : r, nil)
-                x.run(cs2)
-                CGPDFContentStreamRelease(cs2)
-                x.depth -= 1
-                if has { _ = x.res.popLast() }
-                x.cur = saved
-            }
-        }
+        CGPDFOperatorTableSetCallback(table, "Do") { s, i in XRay.handleDo(s, i) }
         let sc = CGPDFScannerCreate(cs, table, Unmanaged.passUnretained(self).toOpaque())
         CGPDFScannerScan(sc)
         CGPDFScannerRelease(sc)
