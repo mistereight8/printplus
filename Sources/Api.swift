@@ -169,6 +169,8 @@ final class Api {
             "driver": [String: Any](), "nup": 1, "sides": "one-sided", "tile": false, "overlap": 10, "intent": "",
         ]
         for k in Api.cfgKeys { if let v = cfg[k] { out[k] = v } }
+        // costo dello studio per il plotter: 8,50 €/m² se non è stato indicato altro
+        if dstr(out["type"]) == "rotolo" && dnum(out["costo_mq"]) <= 0 { out["costo_mq"] = 8.5 }
         return out
     }
 
