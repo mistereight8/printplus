@@ -1567,7 +1567,19 @@ var NUTRIA=['Ma secondo te che cazzo di superpotere ha una stampante?',
 var NUTRIA_I=Math.floor(Math.random()*NUTRIA.length);
 var NUTRIA_CARTA={
   inceppata:['La carta si è inceppata. Sono io. Sono incastrata qui dentro.','Apri lo sportello piano: ho gli occhiali.','Non tirare la carta di forza: ci sono anch\'io attaccata.'],
-  raster:['Fatto. Ora sono solo pixel: niente linee da rubare.','Vettori sbriciolati. Chi lo apre in AutoCAD trova solo un bel quadro.','Tavola pixelata con cura: si guarda, si stampa, non si copia.'],
+  raster:['Fatto. Ora sono solo pixel: niente linee da rubare.','Vettori sbriciolati. Chi lo apre in AutoCAD trova solo un bel quadro.','Tavola pixelata con cura: si guarda, si stampa, non si copia.',
+    'Ho macinato ogni linea. Adesso è farina di pixel.',
+    'Prova a fare «Esplodi» su questo. Ti aspetto.',
+    'Niente più polilinee: solo quadratini, tanti quadratini.',
+    'I vettori sono andati in vacanza. Senza ritorno.',
+    'Questa tavola ora ha la memoria di un pesce rosso: nessun layer.',
+    'Chi la vuole ridisegnare, si porti il lucido e la matita.',
+    'Copia e incolla? Copia e piangi.',
+    'Ho trasformato il tuo progetto in un mosaico bizantino. Più o meno.',
+    'Pixel blindati. Nemmeno il geometra più furbo ci tira fuori una linea.',
+    'Rasterizzata. Ora è arte, non più materiale da cantiere altrui.',
+    'Ogni retino è diventato un quadro impressionista.',
+    'I tuoi disegni sono al sicuro. Io un po\' meno: ho mangiato tre vettori.'],
   finita:['La carta è finita. Ammetto tutto: me la sono mangiata.','Carta esaurita. Era una pianta 1:100, molto saporita.','Metti un rotolo nuovo. Prometto di non toccarlo. Forse.']};
 function nutria(kind){if(kind===undefined&&++GOD_SUPER>=3){GOD_SUPER=0;$('superpoteri').checked=false;godMode();return}
   if(document.getElementById('nutria'))return;
