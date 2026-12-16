@@ -65,6 +65,7 @@ enum PrintSys {
 
     /// Motivi di blocco della stampante (IPP printer-state-reasons) in italiano. nil = solo informativo.
     static func reasonText(_ r: String) -> (text: String, error: Bool)? {
+        if r.hasSuffix("-report") { return nil }   // solo informativo (es. media-empty-report con il rotolo caricato)
         let k = r.replacingOccurrences(of: "-error", with: "").replacingOccurrences(of: "-warning", with: "")
             .replacingOccurrences(of: "-report", with: "")
         let map: [String: (String, Bool)] = [

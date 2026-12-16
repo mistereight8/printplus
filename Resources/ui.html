@@ -857,16 +857,17 @@ function stato(quiet){
     var h='',bar='';
     if(r.ipp){
       var p=r.ipp;
-      h+='<div><b>'+esc(p.model||'Plotter')+'</b> — '+esc(p.state)+(p.reasons.length?' <span class="err">('+esc(p.reasons.join(', '))+')</span>':'')+'</div>';
+      var rs=realReasons(p.reasons);
+      h+='<div><b>'+esc(p.model||'Plotter')+'</b> — '+esc(p.state)+(rs.length?' <span class="err">('+esc(rs.join(', '))+')</span>':'')+'</div>';
       if(p.message)h+='<div class="hint">'+esc(p.message)+'</div>';
-      p.alerts.forEach(function(a){h+='<div class="err">'+esc(a)+'</div>'});
+      var seenA={};p.alerts.forEach(function(a){if(seenA[a]||BENIGN.test(a))return;seenA[a]=1;h+='<div class="err">'+esc(a)+'</div>'});
       p.markers.forEach(function(m){var l=m.level<0?0:m.level;
         h+='<div class="inkrow"><span style="width:90px">'+esc(m.name)+'</span><div class="bar"><i style="width:'+l+'%;background:'+m.color+'"></i></div><span>'+(m.level<0?'?':m.level+'%')+'</span></div>';
         bar+='<div class="ink" title="'+esc(m.name)+' '+m.level+'%" onclick="if(event.altKey)horror(inkKey({name:\''+esc(m.name).replace(/'/g,'')+'\',color:\''+m.color+'\'})||\'magenta\')"><i style="height:'+l+'%;background:'+m.color+'"></i></div>';});
       if(p.media.length)h+='<div class="hint" style="margin-top:8px">Carta caricata: '+esc(p.media.join(', '))+'</div>';
       if(p.firmware)h+='<div class="hint">Firmware: '+esc(p.firmware)+'</div>';
-      checkHorror(p);checkNutria(p.reasons);
-      $('pstate').textContent=p.state+(p.reasons.length?' ⚠︎':'');
+      checkHorror(p);checkNutria(rs);
+      $('pstate').textContent=p.state+(rs.length?' ⚠︎':'');
     }else{
       h='<div class="hint">Stato non disponibile'+(r.host?' da '+esc(r.host):'')+': '+esc(r.ipp_error||'')+'<br>Imposta l\'indirizzo IP della stampante in Impostazioni.</div>';
       $('pstate').textContent='';
@@ -1516,6 +1517,9 @@ function provaA4(it){prog('Scelgo i punti critici della tavola…','',0.3,'');
 // Cartuccia finita: l'inchiostro cola su tutta la finestra
 // =====================================================================
 var HORROR_SEEN={};
+// le voci «-report» sono solo informative (es. media-empty-report con il rotolo caricato): non sono problemi
+var BENIGN=/^(pronto|ready|idle|modalità sospensione|sleep|sleep mode|cartuccia hp originale installata|genuine hp cartridge installed|carta caricata|paper loaded)\.?$/i;
+function realReasons(r){return (r||[]).filter(function(x){return x&&!/-report$/i.test(x)&&!BENIGN.test(x)})}
 var HORROR={
   magenta:{c:'#c4004f',t:'IL MAGENTA È MORTO',s:'Nessuna tavola uscirà viva da questo plotter.'},
   cyan:{c:'#0086c3',t:'IL CIANO SI È PROSCIUGATO',s:'Il cielo dei tuoi render resterà grigio per sempre.'},
@@ -1526,8 +1530,9 @@ function inkKey(m){var n=(m.name||'').toLowerCase(),c=(m.color||'').toLowerCase(
   if(/^#00ffff|^#0+[89a-f]/.test(c))return 'cyan';if(/^#ff00ff/.test(c))return 'magenta';if(/^#ffff00/.test(c))return 'yellow';if(/^#000000/.test(c))return 'black';return null}
 function checkHorror(p){if(SETTINGS&&SETTINGS.horror===false)return;
   var empty=(p.markers||[]).filter(function(m){return m.level===0});
-  if(!empty.length&&(p.reasons||[]).some(function(r){return /esaurito|empty/i.test(r)})){
-    var mk=(p.markers||[]).filter(function(m){return m.level>=0}).sort(function(a,b){return a.level-b.level})[0];if(mk)empty=[mk]}
+  // solo l'inchiostro finito davvero: livello 0, oppure l'avviso specifico della stampante con una cartuccia quasi a zero
+  if(!empty.length&&realReasons(p.reasons).some(function(r){return /marker-supply-empty|toner-empty|ink-empty|cartuccia esaurita|inchiostro esaurito/i.test(r)})){
+    var mk=(p.markers||[]).filter(function(m){return m.level>=0&&m.level<=3}).sort(function(a,b){return a.level-b.level})[0];if(mk)empty=[mk]}
   (p.markers||[]).forEach(function(m){var k=inkKey(m);if(k&&m.level>5)delete HORROR_SEEN[k]});
   var m=empty.map(inkKey).filter(function(k){return k&&!HORROR_SEEN[k]})[0];
   if(m){HORROR_SEEN[m]=1;horror(m)}}
