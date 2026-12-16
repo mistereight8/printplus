@@ -824,16 +824,16 @@ function dopoInvio(r){
 function seguiStampa(){
   if(!JOB)return;var j=JOB;
   Promise.all(j.jobs.map(function(x){return post('/api/jobs',{printer:x.printer,ids:x.ids})})).then(function(rs){
-    if(JOB!==j)return;rs=rs.filter(function(x){return !x.error});if(!rs.length)return;
+    if(JOB!==j)return;rs.forEach(function(x,i){x._pr=j.jobs[i].printer});rs=rs.filter(function(x){return !x.error});if(!rs.length)return;
     var r={pending:[],problems:[],done:0,total:0,printing:false};
     rs.forEach(function(x,i){r.pending=r.pending.concat(x.pending||[]);r.done+=x.done||0;r.total+=x.total||0;r.printing=r.printing||x.printing;
-      (x.problems||[]).forEach(function(p){if(rs.length>1)p.text=j.jobs[i].printer+': '+p.text;r.problems.push(p)})});
+      (x.problems||[]).forEach(function(p){p.printer=x._pr;if(rs.length>1)p.text=x._pr+': '+p.text;r.problems.push(p)})});
     var errs=(r.problems||[]).filter(function(p){return p.error});if(JOB!==j)return;if(!j.fx)j.fx={};
     (r.problems||[]).forEach(function(p){var t=(p.text||'').toLowerCase();
       if(/inchiostro esaurito|toner esaurito|cartuccia/.test(t)&&p.error&&!j.fx.ink){j.fx.ink=1;
-        var mk=LAST_MARKERS.filter(function(m){return m.level>=0}).sort(function(a,b){return a.level-b.level})[0];horror((mk&&inkKey(mk))||'black')}
-      if(/incepp/.test(t)&&!j.fx.jam){j.fx.jam=1;nutria('inceppata')}
-      if(/carta esaurita|carica la carta/.test(t)&&p.error&&!j.fx.paper){j.fx.paper=1;nutria('finita')}});
+        var mk=LAST_MARKERS.filter(function(m){return m.level>=0}).sort(function(a,b){return a.level-b.level})[0];horror((mk&&inkKey(mk))||'black',p.printer)}
+      if(/incepp/.test(t)&&!j.fx.jam){j.fx.jam=1;nutria('inceppata',p.printer)}
+      if(/carta esaurita|carica la carta/.test(t)&&p.error&&!j.fx.paper){j.fx.paper=1;nutria('finita',p.printer)}});
     progErr(r.problems);
     if(!r.pending.length){clearInterval(j.timer);JOB=null;plotterAnim(false);
       prog('Stampa completata ✓',r.total+(r.total==1?' foglio':' fogli'),1,'ok');$('prog-cancel').style.display='none';stato(true);return}
@@ -1543,10 +1543,10 @@ function checkHorror(p){if(SETTINGS&&SETTINGS.horror===false)return;
   (p.markers||[]).forEach(function(m){var k=inkKey(m);if(k&&m.level>5)delete HORROR_SEEN[k]});
   var m=empty.map(inkKey).filter(function(k){return k&&!HORROR_SEEN[k]})[0];
   if(m){HORROR_SEEN[m]=1;horror(m)}}
-function horror(key){var H=HORROR[key]||HORROR.magenta;if(document.getElementById('horror'))return;
+function horror(key,printer){var H=HORROR[key]||HORROR.magenta;if(document.getElementById('horror'))return;
   var d=document.createElement('div');d.id='horror';
   d.innerHTML='<canvas></canvas><div class="hz"><div class="ht">'+H.t.split(' ').map(function(w){return '<b style="white-space:nowrap;font-weight:inherit">'+w.split('').map(function(ch){return '<span style="animation-delay:'+(Math.random()*2).toFixed(2)+'s">'+ch+'</span>'}).join('')+'</b>'}).join(' ')+
-    '</div><div class="hs">'+H.s+'</div><div class="hn">Sostituisci la cartuccia: il plotter non stampa finché non lo fai.</div><button class="hb">Seppellisci la cartuccia</button></div>';
+    '</div><div class="hs">'+H.s+'</div><div class="hn">'+(printer?'<b>'+esc(printer.replace(/_/g,' '))+'</b> — ':'')+'sostituisci la cartuccia: la stampante non stampa finché non lo fai.</div><button class="hb">Seppellisci la cartuccia</button></div>';
   document.body.appendChild(d);
   var cv=d.querySelector('canvas'),W=cv.width=innerWidth*devicePixelRatio,Hh=cv.height=innerHeight*devicePixelRatio,x=cv.getContext('2d'),dpr=devicePixelRatio;
   var drips=[];for(var i=0;i<Math.round(innerWidth/14);i++)drips.push({x:Math.random()*W,w:(6+Math.random()*26)*dpr,y:0,v:(0.4+Math.random()*2.2)*dpr,a:Math.random()*6});
@@ -1593,13 +1593,13 @@ var NUTRIA_CARTA={
     'Ogni retino è diventato un quadro impressionista.',
     'I tuoi disegni sono al sicuro. Io un po\' meno: ho mangiato tre vettori.'],
   finita:['La carta è finita. Ammetto tutto: me la sono mangiata.','Carta esaurita. Era una pianta 1:100, molto saporita.','Metti un rotolo nuovo. Prometto di non toccarlo. Forse.']};
-function nutria(kind){if(kind===undefined&&++GOD_SUPER>=3){GOD_SUPER=0;$('superpoteri').checked=false;godMode();return}
+function nutria(kind,printer){if(kind===undefined&&++GOD_SUPER>=3){GOD_SUPER=0;$('superpoteri').checked=false;godMode();return}
   if(document.getElementById('nutria'))return;
   kind=kind||'superpoteri';
   var t=kind=='superpoteri'?NUTRIA[NUTRIA_I++%NUTRIA.length]:NUTRIA_CARTA[kind][Math.floor(Math.random()*NUTRIA_CARTA[kind].length)];
   var img={superpoteri:'superpoteri',inceppata:'inceppata',finita:'carta-finita',raster:'rasterizzato'}[kind];
   var d=document.createElement('div');d.id='nutria';
-  d.innerHTML='<div class="nb">'+esc(t)+(kind!='superpoteri'?'<div class="nh">'+({inceppata:'Togli la carta inceppata dal plotter, poi riprendi la stampa.',finita:'Carica un rotolo nuovo: la stampa riparte da sola.',raster:'Il PDF salvato è fatto di immagini: si può guardare e stampare, non riusare nei programmi vettoriali.'})[kind]+'</div>':'')+'</div>'+
+  d.innerHTML='<div class="nb">'+(printer?'<div class="nh" style="margin:0 0 6px;color:#1d1d1b"><b>'+esc(printer.replace(/_/g,' '))+'</b></div>':'')+esc(t)+(kind!='superpoteri'?'<div class="nh">'+({inceppata:'Togli la carta inceppata dal plotter, poi riprendi la stampa.',finita:'Carica un rotolo nuovo: la stampa riparte da sola.',raster:'Il PDF salvato è fatto di immagini: si può guardare e stampare, non riusare nei programmi vettoriali.'})[kind]+'</div>':'')+'</div>'+
     '<img src="/art/'+img+'.jpg" alt="">'+
     '<button class="nx" title="Torna nel fosso">×</button>';
   document.body.appendChild(d);
