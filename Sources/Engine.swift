@@ -109,6 +109,11 @@ struct Sheet {
 }
 
 /// Come la tavola sta nel suo riquadro: scala e scostamento del contenuto (mm).
+/// Tratto di evidenziatore (mm della pagina, origine in alto a sinistra)
+struct Mark { var keep: Bool; var width: Double; var pts: [CGPoint]; var rect: Bool = false }
+/// Nuvola di revisione (mm della pagina) con la lettera
+struct Cloud { var r: CGRect; var rev: String }
+
 struct Ref {
     var file: LoadedPDF
     var page: Int
@@ -135,6 +140,8 @@ struct Ref {
     var reg: CGRect? = nil      // stampa sostitutiva: zona da sostituire (mm pagina); il resto della porzione è sovrapposizione
     var zones: [CGRect] = []    // stampa selettiva: solo queste zone a colori, il resto in grigio
     var dscale: Double = 0      // scala del disegno nel PDF (1:N), se indicata
+    var marks: [Mark] = []      // evidenziatore: tratti «stampa solo qui» e «non stampare»
+    var clouds: [Cloud] = []    // nuvole di revisione
 
     /// Scala di stampa 1:N, se nota
     var printScale: Double {
@@ -493,6 +500,26 @@ enum Composer {
         let W1 = CGFloat(r.w) * MM, H1 = CGFloat(r.h) * MM
         let pre = preTransform(r, page)
         ctx.clip(to: CGRect(x: 0, y: 0, width: W1, height: H1))
+        let mx = CGFloat(r.crop?.minX ?? 0), my = CGFloat(r.crop?.minY ?? 0)
+        func markPath(_ ms: [Mark]) -> CGPath {
+            let p = CGMutablePath()
+            for m in ms {
+                let pts = m.pts.map { CGPoint(x: ($0.x - mx) * MM, y: H1 - ($0.y - my) * MM) }
+                guard let f = pts.first else { continue }
+                if m.rect, pts.count >= 2 {
+                    p.addRect(CGRect(x: min(f.x, pts[1].x), y: min(f.y, pts[1].y), width: abs(pts[1].x - f.x), height: abs(pts[1].y - f.y)))
+                    continue
+                }
+                let one = CGMutablePath()
+                one.move(to: f)
+                if pts.count == 1 { one.addLine(to: CGPoint(x: f.x + 0.01, y: f.y)) }
+                for q in pts.dropFirst() { one.addLine(to: q) }
+                p.addPath(one.copy(strokingWithWidth: CGFloat(m.width) * MM, lineCap: .round, lineJoin: .round, miterLimit: 10))
+            }
+            return p
+        }
+        let keep = r.marks.filter { $0.keep }, drop = r.marks.filter { !$0.keep }
+        if !keep.isEmpty { ctx.addPath(markPath(keep)); ctx.clip(using: .winding) }   // stampa solo le zone evidenziate
         ctx.saveGState()
         ctx.concatenate(pre)
         ctx.clip(to: page.bounds(for: .cropBox))
@@ -516,6 +543,11 @@ enum Composer {
             Composer.drawPage(ctx, page, cg)
             ctx.restoreGState()
         }
+        if !drop.isEmpty {                                    // zone «non stampare»: coperte di bianco
+            ctx.saveGState(); ctx.setFillColor(NSColor.white.cgColor)
+            ctx.addPath(markPath(drop)); ctx.fillPath(using: .winding); ctx.restoreGState()
+        }
+        for c in r.clouds { drawCloud(ctx, box(c.r), c.rev) }
         if let g = r.reg { drawRegistration(ctx, box(g), r) }
         for d in r.details {
             let C = CGPoint(x: (CGFloat(d.cx) - ox) * MM, y: H1 - (CGFloat(d.cy) - oy) * MM)
@@ -654,6 +686,41 @@ enum Composer {
         }
         if abs(r.s - 1) < 0.001 { return "STAMPA AL 100%" }
         return String(format: "RIDOTTA AL %.0f%% — NON IN SCALA", r.s * 100)
+    }
+
+    /// Nuvola di revisione attorno a b, con triangolo e lettera nell'angolo in alto a destra.
+    static func drawCloud(_ ctx: CGContext, _ b: CGRect, _ rev: String) {
+        let red = NSColor(calibratedRed: 0.78, green: 0.12, blue: 0.1, alpha: 1).cgColor
+        ctx.saveGState()
+        ctx.setStrokeColor(red); ctx.setLineWidth(0.5); ctx.setLineCap(.round)
+        let arc: CGFloat = max(3 * MM, min(9 * MM, min(b.width, b.height) / 6))
+        // giro del rettangolo in senso orario con archi verso l'esterno
+        let corners = [CGPoint(x: b.minX, y: b.maxY), CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.maxX, y: b.minY), CGPoint(x: b.minX, y: b.minY)]
+        let path = CGMutablePath()
+        path.move(to: corners[0])
+        for k in 0..<4 {
+            let a = corners[k], c = corners[(k + 1) % 4]
+            let len = hypot(c.x - a.x, c.y - a.y)
+            let n = max(1, Int((len / arc).rounded()))
+            let dx = (c.x - a.x) / CGFloat(n), dy = (c.y - a.y) / CGFloat(n)
+            // normale verso l'esterno (giro orario in coordinate con y verso l'alto)
+            let nx = dy / max(0.001, hypot(dx, dy)), ny = -dx / max(0.001, hypot(dx, dy))
+            for i in 0..<n {
+                let p0 = CGPoint(x: a.x + dx * CGFloat(i), y: a.y + dy * CGFloat(i))
+                let p1 = CGPoint(x: p0.x + dx, y: p0.y + dy)
+                let mid = CGPoint(x: (p0.x + p1.x) / 2 + nx * arc * 0.55, y: (p0.y + p1.y) / 2 + ny * arc * 0.55)
+                path.addQuadCurve(to: p1, control: mid)
+            }
+        }
+        ctx.addPath(path); ctx.strokePath()
+        // triangolo con la revisione
+        let t: CGFloat = 7 * MM, cx = b.maxX + arc * 0.4, cy = b.maxY + arc * 0.4
+        ctx.move(to: CGPoint(x: cx - t / 2, y: cy)); ctx.addLine(to: CGPoint(x: cx + t / 2, y: cy)); ctx.addLine(to: CGPoint(x: cx, y: cy + t * 0.87)); ctx.closePath()
+        ctx.setFillColor(NSColor.white.cgColor); ctx.drawPath(using: .fillStroke)
+        let s = rev.isEmpty ? "A" : String(rev.prefix(2)).uppercased()
+        let w = textWidth(s, size: 9, bold: true)
+        drawText(ctx, s, at: CGPoint(x: cx - w / 2, y: cy + 1.2 * MM), size: 9, bold: true, color: NSColor(cgColor: red) ?? .red)
+        ctx.restoreGState()
     }
 
     /// Stampa sostitutiva: linea di taglio sulla zona da sostituire e crocini di registro sugli angoli.

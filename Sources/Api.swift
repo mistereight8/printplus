@@ -284,6 +284,20 @@ final class Api {
             let reg = rect(it["reg"])
             let zones = ((it["zones"] as? [Any]) ?? []).compactMap { rect($0) }
             let dscale = dnum(it["dscale"])
+            var marks: [Mark] = []
+            for m in (it["marks"] as? [[String: Any]]) ?? [] {
+                let pts = ((m["p"] as? [Any]) ?? []).compactMap { v -> CGPoint? in
+                    guard let a = v as? [Any], a.count == 2 else { return nil }
+                    return CGPoint(x: dnum(a[0]), y: dnum(a[1]))
+                }
+                if !pts.isEmpty { marks.append(Mark(keep: dbool(m["k"]), width: max(0.5, dnum(m["w"], 10)), pts: pts, rect: dbool(m["r"]))) }
+            }
+            var clouds: [Cloud] = []
+            for c in (it["clouds"] as? [[String: Any]]) ?? [] {
+                if let r = rect(c["r"]) { clouds.append(Cloud(r: r, rev: dstr(c["rev"], "A"))) }
+            }
+            if !clouds.isEmpty { key += ":c" + clouds.map { "\($0.r.minX),\($0.r.minY),\($0.r.width),\($0.r.height),\($0.rev)" }.joined(separator: ";") }
+            if !marks.isEmpty { key += ":m\(marks.count)-" + String(marks.map { "\($0.keep)\($0.width)\($0.pts.count)\($0.pts.first!.x)\($0.pts.last!.y)" }.joined().hashValue) }
             if let g = reg { key += ":g\(g.minX),\(g.minY),\(g.width),\(g.height)" }
             if !zones.isEmpty { key += ":z" + zones.map { "\($0.minX),\($0.minY),\($0.width),\($0.height)" }.joined(separator: ";") }
             if dscale > 0 { key += ":d\(dscale)" }
@@ -296,7 +310,7 @@ final class Api {
             key += ":n\(n)"
             refs[key] = Ref(file: f, page: idx, w: cw, h: ch, fmt: crop == nil ? pg.fmt : "porzione", urot: urot, mh: mh, mv: mv,
                             bw: e.bw, bh: e.bh, s: e.s, ox: e.ox, oy: e.oy, scale: scale, pw: pg.w, ph: pg.h,
-                            crop: crop, details: dets, fold: dbool(it["fold"]), number: "TAV. \(n + 1)/\(items.count)", adj: adj, raster: raster, reg: reg, zones: zones, dscale: dscale)
+                            crop: crop, details: dets, fold: dbool(it["fold"]), number: "TAV. \(n + 1)/\(items.count)", adj: adj, raster: raster, reg: reg, zones: zones, dscale: dscale, marks: marks, clouds: clouds)
             pieces.append(Piece(ref: key, bw: e.bw, bh: e.bh, copies: max(1, Int(dnum(it["copies"], 1))),
                                 name: "\(f.name) p.\(idx + 1)"))
         }
@@ -576,6 +590,32 @@ final class Api {
                                        title: dstr(o["title"]), project: dstr(o["project"]), logo: dstr(o["logo"], dstr(settings()["logo"], "Logo-signorotto")), to: url)
             }
             var r = addFile(url, name: "Magic Layout.pdf"); r["n"] = n
+            return r
+
+        case "/api/prices":
+            var out: [String: Any] = [:]
+            let files = Set(((data["items"] as? [[String: Any]]) ?? []).map { dstr($0["file"]) })
+            pdfQueue.sync {
+                for id in files {
+                    guard let f = self.files[id] else { continue }
+                    let found = Prices.find(f, alsoPercent: dbool(data["percent"]))
+                    out[id] = Dictionary(uniqueKeysWithValues: found.map { ("\($0.key)", $0.value) })
+                }
+            }
+            return ["found": out]
+
+        case "/api/layers":
+            guard let f = files[dstr(data["file"])] else { throw LayoutError(message: "file non trovato") }
+            return ["layers": Layers.list(f.url)]
+
+        case "/api/layers_set":
+            let id = dstr(data["file"])
+            guard let f = files[id] else { throw LayoutError(message: "file non trovato") }
+            let off = Set(((data["off"] as? [Any]) ?? []).map { Int(dnum($0)) })
+            guard let nu = Layers.apply(f.url, off: off) else { throw LayoutError(message: "non riesco a cambiare i livelli di questo PDF (struttura compressa)") }
+            var r = addFile(nu, name: f.name)
+            if let nf = files[dstr(r["id"])] { nf.origin = f.origin ?? f.url }
+            r["layers"] = Layers.list(nu)
             return r
 
         case "/api/xray":

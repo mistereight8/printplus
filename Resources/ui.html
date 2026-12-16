@@ -254,6 +254,7 @@ body:not(.fogli) .fogli-only{display:none}
       <button class="btn small" onclick="svuota()">Svuota</button>
       <button class="btn small" onclick="fascicolo()" title="Copertina, separatori, pagine bianche, impaginazione a libretto">Fascicolo…</button>
       <button class="btn small" onclick="libretto3D()" title="Sfoglia le tavole selezionate come un libro">Sfoglia</button>
+      <button class="btn small" onclick="togliPrezzi()" title="Copre importi e colonne di prezzo nelle pagine selezionate">Togli prezzi</button>
       <button class="btn small" onclick="magicLayout()" title="Composizioni automatiche delle tavole e immagini selezionate">Magic Layout…</button>
     </div>
     <div id="items"></div>
@@ -336,6 +337,7 @@ body:not(.fogli) .fogli-only{display:none}
     <div class="row">
       <button class="btn pri" onclick="stampa()">Stampa</button>
       <button class="btn" onclick="esporta()">Esporta PDF impaginato</button>
+      <button class="btn" onclick="esportaImmagine()" title="PDF fatto di immagini, con filigrana e blocco: non riutilizzabile in AutoCAD o Illustrator">Esporta PDF immagine…</button>
       <label style="margin:0"><input type="checkbox" class="opt" id="dry_run"> Modalità prova</label>
       <span class="pill" id="drypill">PROVA: non viene stampato nulla</span>
     </div>
@@ -653,7 +655,7 @@ function renderItems(){
     return '<div class="item"><input type="checkbox" '+(it.sel?'checked':'')+' onchange="items['+k+'].sel=this.checked;renderItems();relayout()">'+
       '<img src="/thumb/'+it.file+'/'+it.page+'.png" title="Apri nel visore (zoom, misure, porzioni, dettagli)" ondblclick="visore('+k+')" style="cursor:zoom-in;'+(it.crop?'outline:1px dashed var(--ink);':'')+'transform:rotate('+it.rot+'deg) scale('+(it.mh?-1:1)+','+(it.mv?-1:1)+')" onerror="this.outerHTML=\'<div class=ph></div>\'">'+
       '<div><div class="nm">'+esc(it.name)+' <span class="meta">p.'+it.page+'</span></div>'+
-      '<div class="meta"><span class="tag">'+esc(it.fmt)+'</span>'+(it.rot%180?num(it.h)+' × '+num(it.w):num(it.w)+' × '+num(it.h))+' mm'+(it.rot?' <span class="tag rot">'+it.rot+'°</span>':'')+(it.mh?' <span class="tag rot">specchio ⇋</span>':'')+(it.mv?' <span class="tag rot">specchio ⇅</span>':'')+(it.crop&&it.fmt!='porzione'?' <span class="tag rot">porzione</span>':'')+(it.adj?' <span class="tag rot">colore</span>':'')+(it.raster?' <span class="tag rot">come immagine</span>':'')+(it.zones&&it.zones.length?' <span class="tag rot">colore selettivo</span>':'')+(it.reg?' <span class="tag rot">sostitutiva</span>':'')+(it.quality?' <span class="tag rot">qualità '+({3:'bozza',4:'normale',5:'alta'}[it.quality]||it.quality)+'</span>':'')+((it.details||[]).length?' <span class="tag rot">'+it.details.length+' dettagl'+(it.details.length==1?'io':'i')+'</span>':'')+'</div></div>'+
+      '<div class="meta"><span class="tag">'+esc(it.fmt)+'</span>'+(it.rot%180?num(it.h)+' × '+num(it.w):num(it.w)+' × '+num(it.h))+' mm'+(it.rot?' <span class="tag rot">'+it.rot+'°</span>':'')+(it.mh?' <span class="tag rot">specchio ⇋</span>':'')+(it.mv?' <span class="tag rot">specchio ⇅</span>':'')+(it.crop&&it.fmt!='porzione'?' <span class="tag rot">porzione</span>':'')+(it.adj?' <span class="tag rot">colore</span>':'')+(it.raster?' <span class="tag rot">come immagine</span>':'')+(it.zones&&it.zones.length?' <span class="tag rot">colore selettivo</span>':'')+(it.reg?' <span class="tag rot">sostitutiva</span>':'')+(it.noprice?' <span class="tag rot">senza prezzi</span>':(it.marks&&it.marks.length?' <span class="tag rot">evidenziata</span>':''))+(it.clouds&&it.clouds.length?' <span class="tag rot">rev.</span>':'')+(it.quality?' <span class="tag rot">qualità '+({3:'bozza',4:'normale',5:'alta'}[it.quality]||it.quality)+'</span>':'')+((it.details||[]).length?' <span class="tag rot">'+it.details.length+' dettagl'+(it.details.length==1?'io':'i')+'</span>':'')+'</div></div>'+
       '<div class="ctl"><input type="number" min="1" value="'+it.copies+'" title="Copie" onchange="items['+k+'].copies=Math.max(1,parseInt(this.value)||1);relayout()">'+
       '<select onchange="setScale('+k+',this.value)">'+scaleOptions(it.scale)+'</select>'+
       '<select title="Rotazione" onchange="items['+k+'].rot=parseInt(this.value);renderItems();relayout()">'+[0,90,180,270].map(function(r){return '<option value="'+r+'"'+(it.rot==r?' selected':'')+'>'+(r==0?'0°':r==90?'90° ↻':r==180?'180°':'270° ↺')+'</option>'}).join('')+'</select>'+
@@ -725,7 +727,7 @@ $('alltrans').onchange=function(){var v=this.value;if(!v)return;items.forEach(fu
 function selAll(b){items.forEach(function(i){i.sel=b});renderItems();relayout()}
 function svuota(){items=[];RAWS=[];CHECKS={};renderRaws();renderChecks();renderItems();relayout();$('out').style.display='none'}
 function selected(){return items.filter(function(i){return i.sel}).map(function(i){var o={file:i.file,page:i.page,copies:i.copies,scale:i.scale,rot:i.rot,mh:i.mh,mv:i.mv};
-  if(i.printer)o.printer=i.printer;if(i.crop)o.crop=i.crop;if(i.details&&i.details.length)o.details=i.details;if(i.adj)o.adj=i.adj;if(i.raster)o.raster=true;if(i.zones&&i.zones.length)o.zones=i.zones;if(i.reg)o.reg=i.reg;if(i.dscale)o.dscale=i.dscale;if(i.quality)o.quality=i.quality;return o})}
+  if(i.printer)o.printer=i.printer;if(i.crop)o.crop=i.crop;if(i.details&&i.details.length)o.details=i.details;if(i.adj)o.adj=i.adj;if(i.raster)o.raster=true;if(i.zones&&i.zones.length)o.zones=i.zones;if(i.reg)o.reg=i.reg;if(i.dscale)o.dscale=i.dscale;if(i.marks&&i.marks.length)o.marks=i.marks;if(i.clouds&&i.clouds.length)o.clouds=i.clouds;if(i.quality)o.quality=i.quality;return o})}
 
 // ---------- impaginazione
 function relayout(keep){
@@ -941,13 +943,22 @@ function visore(k){
   var si=scaleInfo(it.scale);drawScale=it.dscale||si.real;var XR=null;
   var v=document.createElement('div');v.className='viewer';
   v.innerHTML='<div class="vbar"><b style="margin-right:8px">'+esc(it.name)+' · p.'+it.page+'</b>'+
-    '<div class="seg" id="vtools">'+[['sposta','Sposta'],['misura','Misura'],['calibra','Calibra scala'],['porzione','Porzione'],['dettaglio','Dettaglio'],['zone','Zone a colori']].map(function(t){
+    '<div class="seg" id="vtools">'+[['sposta','Sposta'],['misura','Misura'],['calibra','Calibra scala'],['porzione','Porzione'],['dettaglio','Dettaglio'],['zone','Zone a colori'],['evidenzia','Evidenziatore'],['nuvola','Nuvola rev.']].map(function(t){
       return '<button data-t="'+t[0]+'"'+(t[0]=='sposta'?' class="on"':'')+'>'+t[1]+'</button>'}).join('')+'</div>'+
     '<button class="btn small rbtn" id="vlens" title="Lente d\'ingrandimento (tasto L)">Lente</button>'+
     '<button class="btn small rbtn on" id="vruler" title="Righello in mm sui bordi">Righello</button>'+
+    '<button class="btn small rbtn" id="vlay" title="Livelli del PDF (layer di AutoCAD): accendi e spegni">Livelli</button>'+
     '<button class="btn small rbtn" id="vxray" title="Struttura della tavola: immagini con i dpi, testi, trasparenze">X-Ray</button>'+
     '<button class="btn small" id="vproof" title="A4 con i punti critici della tavola in scala di stampa">Prova A4</button>'+
     '<button class="btn small rbtn" id="vcolb" title="Luminosità, contrasto, saturazione, varianti e qualità di questa tavola">Colore e qualità</button>'+
+    '<span id="hlbox" style="display:none;margin-left:6px"><span class="seg"><button data-k="1" class="on" title="Stampa solo le parti evidenziate" style="color:#1f8a4c">● Stampa</button><button data-k="0" title="Non stampare le parti evidenziate" style="color:#d0342c">● Non stampare</button></span>'+
+      ' <span class="seg" id="hlmode"><button data-m="pen" class="on">Pennello</button><button data-m="rect">Rettangolo</button><button data-m="gomma">Gomma</button></span>'+
+      ' <input type="range" id="hlw" min="2" max="120" value="20" style="width:90px;vertical-align:middle" title="Larghezza del pennello"> <span id="hlwv">20 mm</span>'+
+      ' <button class="btn small" id="hlundo">Annulla tratto</button> <button class="btn small" id="hlclear">Cancella tutto</button>'+
+      ' <button class="btn small" id="hlinv" title="Il verde diventa rosso e viceversa">Inverti</button>'+
+      ' <button class="btn small" id="hlcrop" title="Il foglio si stringe sulla zona verde">Stringi sul verde</button>'+
+      ' <button class="btn small" id="hlall" title="Stessa maschera su tutte le tavole selezionate (stesso impaginato)">Su tutte le selezionate</button>'+
+      ' <select id="hlpre" title="Maschere salvate"></select></span>'+
     '<label style="margin:0 0 0 8px">Disegno in scala 1:<input id="vds" type="number" min="0" step="1" style="width:64px" placeholder="?"></label>'+
     '<div class="spacer"></div>'+
     '<button class="btn small" id="vzo">−</button><span id="vz" style="min-width:48px;text-align:center"></span><button class="btn small" id="vzi">+</button>'+
@@ -958,6 +969,7 @@ function visore(k){
     ' <button class="btn small" id="c_0">Azzera</button> <select id="c_v"></select> <button class="btn small" id="c_pv" title="Foglio di prova con 9 combinazioni di luminosità e contrasto">Prova 3×3 varianti</button>'+
     ' <label style="margin:0" title="Appiattisce trasparenze e fusioni: risolve fondi neri o colori invertiti in stampa"><input type="checkbox" id="c_r"> stampa come immagine</label>'+
     ' <span style="margin-left:auto">Qualità di questa tavola <select id="c_q"><option value="">come le altre</option><option value="3">Bozza</option><option value="4">Normale</option><option value="5">Alta</option></select></span></div>'+
+    '<div class="vcol" id="vlayers" style="max-height:30vh;overflow:auto"></div>'+
     '<div class="vwrap"><div class="vstage"><img><img class="vorig" style="display:none;clip-path:inset(0 50% 0 0);-webkit-clip-path:inset(0 50% 0 0)"><svg xmlns="http://www.w3.org/2000/svg"></svg></div><div class="loupe"></div></div>'+
     '<div class="vinfo"><span id="vmsg"></span><div class="spacer"></div><span id="vpos"></span></div>';
   document.body.appendChild(v);
@@ -993,6 +1005,8 @@ function visore(k){
     calibra:'Clicca i due estremi di una quota nota (es. 4,75 m): la tavola verrà stampata esattamente nella scala che scegli.',
     porzione:'Trascina un rettangolo: la porzione diventa una nuova tavola da stampare (prova localizzata).',
     dettaglio:'Trascina dal centro per scegliere il cerchio da ingrandire, poi clicca dove metterlo sulla tavola.',
+    nuvola:'Trascina un rettangolo attorno alla modifica: in stampa esce la nuvola di revisione con il triangolo e la lettera.',
+    evidenzia:'Verde: stampa solo ciò che evidenzi. Rosso: quello che evidenzi non viene stampato. Dimensione del pennello accanto.',
     zone:'Trascina rettangoli sulle zone da stampare a colori (render, foto): il resto della tavola esce in bianco e nero.'};
   function msg(t){q('#vmsg').textContent=t}
   function apply(){stage.style.transform='translate('+ox+'px,'+oy+'px) scale('+z+')';q('#vz').textContent=Math.round(z*100/fitZ())+'%';draw()}
@@ -1008,6 +1022,11 @@ function visore(k){
     if(q('#vruler').classList.contains('on')){var step=z>3?1:(z>0.8?5:10),lab=z>3?10:(z>0.8?50:100);
       for(var x=0;x<=W;x+=step){var L=x%lab==0?8:(x%(step*2)==0?4:2.5);g+=el('line',{x1:x,y1:0,x2:x,y2:L/z,stroke:'#1d1d1b','stroke-width':0.7/z});if(x%lab==0&&x)g+=txt(x+2/z,16/z,x,9/z)}
       for(var y=0;y<=H;y+=step){var L2=y%lab==0?8:(y%(step*2)==0?4:2.5);g+=el('line',{x1:0,y1:y,x2:L2/z,y2:y,stroke:'#1d1d1b','stroke-width':0.7/z});if(y%lab==0&&y)g+=txt(9/z,y-2/z,y,9/z)}}
+    (it.clouds||[]).forEach(function(c){var r=c.r;g+=el('rect',{x:r[0],y:r[1],width:r[2],height:r[3],rx:Math.min(r[2],r[3])/8,fill:'none',stroke:'#c71f1a','stroke-width':2*sw,'stroke-dasharray':(3/z)+' '+(2/z)})+txt(r[0]+r[2],r[1]-3/z,'△'+c.rev,fs)});
+    (it.marks||[]).concat(drag&&drag.kind=='hl'?[drag.m]:[]).forEach(function(m){if(!m.p.length)return;
+      if(m.r){var a=m.p[0],b=m.p[1]||a;g+=el('rect',{x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),width:Math.abs(b[0]-a[0]),height:Math.abs(b[1]-a[1]),fill:m.k?'rgba(46,204,113,.38)':'rgba(231,76,60,.38)'});return}
+      var dd='M'+m.p.map(function(q){return q[0]+' '+q[1]}).join(' L');if(m.p.length==1)dd+=' l0.01 0';
+      g+='<path d="'+dd+'" fill="none" stroke="'+(m.k?'#2ecc71':'#e74c3c')+'" stroke-opacity=".38" stroke-width="'+m.w+'" stroke-linecap="round" stroke-linejoin="round"/>'});
     (it.zones||[]).forEach(function(c){g+=el('rect',{x:c[0],y:c[1],width:c[2],height:c[3],fill:'rgba(42,157,92,.12)',stroke:'#2a9d5c','stroke-width':2*sw,'stroke-dasharray':(6/z)+' '+(3/z)})});
     if(XR){(XR.transp||[]).forEach(function(b){g+=el('rect',{x:b[0],y:b[1],width:b[2],height:b[3],fill:'rgba(155,89,182,.18)',stroke:'#9b59b6','stroke-width':sw})});
       (XR.images||[]).forEach(function(m){var c=m.dpi<150?'#d0342c':(m.dpi<250?'#e08a00':'#2a9d5c');
@@ -1027,12 +1046,52 @@ function visore(k){
         txt((p0.x+p1.x)/2+6/z,(p0.y+p1.y)/2-6/z,fmtLen(d)+' sul PDF'+realOf(d),fs)}}
     svg.innerHTML=g}
   var pending=null,hover=null;
-  function setTool(t){tool=t;pts=[];pending=null;drag=null;wrap.classList.toggle('tool',t!='sposta');
+  function setTool(t){tool=t;pts=[];pending=null;drag=null;wrap.classList.toggle('tool',t!='sposta');q('#hlbox').style.display=t=='evidenzia'?'':'none';
     Array.prototype.forEach.call(q('#vtools').children,function(b){b.classList.toggle('on',b.getAttribute('data-t')==t)});msg(HELP[t]);draw()}
   Array.prototype.forEach.call(q('#vtools').children,function(b){b.onclick=function(){setTool(b.getAttribute('data-t'))}});
   q('#vlens').onclick=function(){lens=!lens;this.classList.toggle('on',lens);loupe.style.display='none'};
   q('#vruler').onclick=function(){this.classList.toggle('on');draw()};
   q('#vds').onchange=function(){var v=parseFloat(this.value)||0;it.dscale=v||null;draw()};
+  var HLK=1,HLM='pen';
+  Array.prototype.forEach.call(q('#hlmode').children,function(b){b.onclick=function(){HLM=b.getAttribute('data-m');
+    Array.prototype.forEach.call(q('#hlmode').children,function(x){x.classList.toggle('on',x===b)})}});
+  function erase(p){var n=(it.marks||[]).length;it.marks=(it.marks||[]).filter(function(m){
+      if(m.r){var a=m.p[0],b=m.p[1]||a;return !(p.x>=Math.min(a[0],b[0])&&p.x<=Math.max(a[0],b[0])&&p.y>=Math.min(a[1],b[1])&&p.y<=Math.max(a[1],b[1]))}
+      return !m.p.some(function(q2){return Math.hypot(q2[0]-p.x,q2[1]-p.y)<m.w/2+2})});if(it.marks.length!=n)draw()}
+  q('#hlinv').onclick=function(){(it.marks||[]).forEach(function(m){m.k=m.k?0:1});draw();msg('Evidenziature invertite.')};
+  q('#hlcrop').onclick=function(){var ks=(it.marks||[]).filter(function(m){return m.k});if(!ks.length)return msg('Evidenzia prima in verde la parte da stampare.');
+    var x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;ks.forEach(function(m){var r=m.r?0:m.w/2;m.p.forEach(function(q2){x0=Math.min(x0,q2[0]-r);y0=Math.min(y0,q2[1]-r);x1=Math.max(x1,q2[0]+r);y1=Math.max(y1,q2[1]+r)})});
+    x0=Math.max(0,x0-5);y0=Math.max(0,y0-5);x1=Math.min(W,x1+5);y1=Math.min(H,y1+5);
+    it.crop=[+x0.toFixed(1),+y0.toFixed(1),+(x1-x0).toFixed(1),+(y1-y0).toFixed(1)];it.w=x1-x0;it.h=y1-y0;it.pw=W;it.ph=H;it.fmt='porzione';draw();
+    msg('Foglio stretto sulla zona verde: '+Math.round(x1-x0)+' × '+Math.round(y1-y0)+' mm.')};
+  q('#hlall').onclick=function(){var ms=JSON.parse(JSON.stringify(it.marks||[])),n=0;
+    items.forEach(function(o){if(o!==it&&o.sel){o.marks=JSON.parse(JSON.stringify(ms));n++}});msg(n?'Maschera copiata su '+n+' tavole selezionate.':'Seleziona nell\'elenco le altre tavole con lo stesso impaginato.')};
+  function fillPre(){var m=(SETTINGS&&SETTINGS.masks)||{};q('#hlpre').innerHTML='<option value="">Maschere salvate…</option>'+Object.keys(m).map(function(k){return '<option>'+esc(k)+'</option>'}).join('')+'<option value="+">+ Salva questa maschera…</option>'}
+  fillPre();
+  q('#hlpre').onchange=function(){var v=this.value;this.value='';if(!v)return;
+    if(v=='+'){if(!(it.marks||[]).length)return msg('Non c\'è niente da salvare.');
+      dlg('Nome della maschera (es. «Senza cartiglio»):',{input:'',cancel:true}).then(function(n){if(!n)return;SETTINGS.masks=SETTINGS.masks||{};SETTINGS.masks[n]=it.marks;post('/api/settings',{masks:SETTINGS.masks});fillPre();msg('Maschera «'+n+'» salvata.')});return}
+    it.marks=JSON.parse(JSON.stringify(SETTINGS.masks[v]));draw();msg('Maschera «'+v+'» applicata.')};
+  // livelli del PDF
+  q('#vlay').onclick=function(){var b=this,box=q('#vlayers');if(b.classList.contains('on')){b.classList.remove('on');box.style.display='none';return}
+    msg('Lettura dei livelli…');post('/api/layers',{file:it.file}).then(function(r){var L=r.layers||[];b.classList.add('on');box.style.display='flex';
+      if(!L.length){box.innerHTML='<span class="hint">Questo PDF non ha livelli. Per toglierne delle parti usa l\'Evidenziatore.</span>';msg('');return}
+      box.innerHTML='<b style="width:100%">Livelli ('+L.length+')</b>'+L.map(function(l){return '<label style="margin:0 10px 0 0"><input type="checkbox" data-id="'+l.id+'"'+(l.on?' checked':'')+'> '+esc(l.name)+'</label>'}).join('')+
+        '<button class="btn small" id="layall">Tutti</button><button class="btn small" id="laynone">Nessuno</button><button class="btn small pri" id="layok">Applica</button>';
+      msg(L.length+' livelli: spegni quelli da non stampare e premi Applica.');
+      q('#layall').onclick=function(){Array.prototype.forEach.call(box.querySelectorAll('input'),function(c){c.checked=true})};
+      q('#laynone').onclick=function(){Array.prototype.forEach.call(box.querySelectorAll('input'),function(c){c.checked=false})};
+      q('#layok').onclick=function(){var off=Array.prototype.filter.call(box.querySelectorAll('input'),function(c){return !c.checked}).map(function(c){return +c.getAttribute('data-id')});
+        msg('Applico i livelli…');var old=it.file;
+        post('/api/layers_set',{file:old,off:off}).then(function(r2){if(r2.error){msg(r2.error);return}
+          items.forEach(function(o){if(o.file==old)o.file=r2.id});
+          var big2='/page/'+it.file+'/'+it.page+'/5000.png';img.src='/page/'+it.file+'/'+it.page+'/1800.png';var h2=new Image();h2.onload=function(){img.src=big2;orig.src=big2};h2.src=big2;
+          msg('Livelli applicati: '+off.length+' spenti. Valgono per tutte le pagine di questo file.')})}})};
+  Array.prototype.forEach.call(q('#hlbox .seg').children,function(b){b.onclick=function(){HLK=+b.getAttribute('data-k');
+    Array.prototype.forEach.call(q('#hlbox .seg').children,function(x){x.classList.toggle('on',x===b)})}});
+  q('#hlw').oninput=function(){q('#hlwv').textContent=this.value+' mm'};
+  q('#hlundo').onclick=function(){(it.marks||[]).pop();draw()};
+  q('#hlclear').onclick=function(){it.marks=[];draw();msg('Evidenziature cancellate.')};
   q('#vxray').onclick=function(){var b=this;if(XR){XR=null;b.classList.remove('on');draw();msg(HELP[tool]);return}
     msg('Analisi della tavola…');post('/api/xray',{file:it.file,page:it.page}).then(function(r){if(r.error){msg(r.error);return}XR=r;b.classList.add('on');draw();
       var im=r.images||[],low=im.filter(function(m){return m.dpi<150}).length,small=(r.texts||[]).filter(function(t){return t.s<1.5}).length;
@@ -1054,12 +1113,19 @@ function visore(k){
   wrap.addEventListener('mousedown',function(e){var p=mm(e);
     if(tool=='sposta'){drag={kind:'pan',x:e.clientX,y:e.clientY,ox:ox,oy:oy};wrap.style.cursor='grabbing';return}
     if(tool=='porzione'||tool=='zone')drag={kind:'rect',a:p,b:p};
+    if(tool=='evidenzia'&&HLM=='gomma'){erase(p);drag={kind:'gomma'};return}
+    if(tool=='evidenzia')drag={kind:'hl',m:{k:HLK,w:+q('#hlw').value,p:[[+p.x.toFixed(1),+p.y.toFixed(1)]]}};
+    if(tool=='evidenzia'&&HLM=='rect')drag.m.r=1;
+    if(tool=='nuvola')drag={kind:'rect',a:p,b:p};
     if(tool=='dettaglio'&&!pending)drag={kind:'circle',a:p,b:p}});
   window.addEventListener('mousemove',move);
   function move(e){if(!document.body.contains(v)){window.removeEventListener('mousemove',move);window.removeEventListener('mouseup',up);return}
     var r=wrap.getBoundingClientRect(),p=mm(e);hover=p;
     q('#vpos').textContent=(p.x>=0&&p.y>=0&&p.x<=W&&p.y<=H)?'x '+p.x.toFixed(1)+'  y '+p.y.toFixed(1)+' mm':'';
     if(drag&&drag.kind=='pan'){ox=drag.ox+e.clientX-drag.x;oy=drag.oy+e.clientY-drag.y;apply()}
+    else if(drag&&drag.kind=='gomma'){erase(p)}
+    else if(drag&&drag.kind=='hl'&&drag.m.r){drag.m.p[1]=[+p.x.toFixed(1),+p.y.toFixed(1)];draw()}
+    else if(drag&&drag.kind=='hl'){var l=drag.m.p[drag.m.p.length-1];if(Math.hypot(p.x-l[0],p.y-l[1])>Math.max(1,drag.m.w/6)){drag.m.p.push([+p.x.toFixed(1),+p.y.toFixed(1)]);draw()}}
     else if(drag){drag.b=p;draw()}
     else if(pts.length==1||pending)draw();
     if(lens&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){var L=4,sw=W*z*L,sh=H*z*L;
@@ -1068,8 +1134,14 @@ function visore(k){
     else loupe.style.display='none'}
   window.addEventListener('mouseup',up);
   function up(e){if(!drag||!document.body.contains(v))return;var d=drag;drag=null;wrap.style.cursor='';
+    if(d.kind=='gomma'){msg('Gomma: passa sui tratti da togliere.');return}
+    if(d.kind=='hl'){if(d.m.r&&d.m.p.length<2)return;it.marks=(it.marks||[]).concat([d.m]);draw();var nk=it.marks.filter(function(m){return m.k}).length;
+      msg(nk?'In stampa uscirà solo ciò che è evidenziato in verde'+(it.marks.length>nk?', senza le parti in rosso':'')+'.':'Le parti in rosso non verranno stampate.');return}
     if(d.kind=='rect'){var x=Math.max(0,Math.min(d.a.x,d.b.x)),y=Math.max(0,Math.min(d.a.y,d.b.y)),w=Math.min(W,Math.max(d.a.x,d.b.x))-x,h=Math.min(H,Math.max(d.a.y,d.b.y))-y;
       draw();if(w<10||h<10){msg('Zona troppo piccola: trascina un rettangolo più grande.');return}
+      if(tool=='nuvola'){dlg('Lettera della revisione:',{input:(S.stamp_rev||'A'),cancel:true}).then(function(rv){if(rv==null||rv===false)return;
+          it.clouds=(it.clouds||[]).concat([{r:[+x.toFixed(1),+y.toFixed(1),+w.toFixed(1),+h.toFixed(1)],rev:String(rv||'A').toUpperCase().slice(0,2)}]);draw();
+          msg('Nuvola aggiunta. Per toglierle: «Togli nuvole».');listDet()});return}
       if(tool=='zone'){it.zones=(it.zones||[]).concat([[+x.toFixed(1),+y.toFixed(1),+w.toFixed(1),+h.toFixed(1)]]);listDet();draw();
         msg('Zona a colori aggiunta: in stampa il resto della tavola esce in grigio. Puoi aggiungerne altre.');return}
       porzione(x,y,w,h)}
@@ -1118,7 +1190,9 @@ function visore(k){
       b.onclick=function(){it.details=[];listDet();draw()}}
     var n=(it.details||[]).length;b.style.display=n?'':'none';b.textContent='Togli dettagli ('+n+')';
     var zb=q('#vzdel');if(!zb){zb=document.createElement('button');zb.id='vzdel';zb.className='btn small';b.after(zb);zb.onclick=function(){it.zones=[];listDet();draw()}}
-    var nz=(it.zones||[]).length;zb.style.display=nz?'':'none';zb.textContent='Togli zone a colori ('+nz+')'}
+    var nz=(it.zones||[]).length;zb.style.display=nz?'':'none';zb.textContent='Togli zone a colori ('+nz+')';
+    var cb=q('#vcdel');if(!cb){cb=document.createElement('button');cb.id='vcdel';cb.className='btn small';zb.after(cb);cb.onclick=function(){it.clouds=[];listDet();draw()}}
+    var nc=(it.clouds||[]).length;cb.style.display=nc?'':'none';cb.textContent='Togli nuvole ('+nc+')'}
   listDet();setTool('sposta');setTimeout(fit,0);
 }
 // =====================================================================
@@ -1572,6 +1646,36 @@ function matrix(){if(document.getElementById('matrix'))return;
   function key(e){if(e.key=='Escape')close()}
   document.addEventListener('keydown',key);d.addEventListener('dblclick',close);
   setTimeout(function(){if(run)close()},30000)}
+// =====================================================================
+// PDF immagine protetto, togli prezzi, maschere salvate
+// =====================================================================
+function esportaImmagine(){var sel=selected();if(!sel.length)return dlg('Nessuna tavola selezionata.');
+  var bg=document.createElement('div');bg.className='modal';
+  var hasPrices=items.some(function(i){return i.sel&&i.noprice});
+  bg.innerHTML='<div class="box"><div class="msg"><b>PDF immagine</b>\nOgni foglio diventa un\'immagine: chi lo riceve non può importarlo in un programma vettoriale né copiare il testo.</div><div class="frm">'+
+    '<span>Risoluzione</span><select id="ex_d"><option value="150">150 dpi (leggero)</option><option value="200" selected>200 dpi</option><option value="300">300 dpi (stampa)</option></select>'+
+    '<span>Filigrana</span><input type="text" id="ex_w" placeholder="vuota = nessuna">'+
+    '<span>Blocco</span><label style="margin:0"><input type="checkbox" id="ex_l" checked> stampa permessa, copia e modifica vietate</label></div>'+
+    (hasPrices?'<div class="hint" style="margin:-6px 0 12px">Le tavole senza prezzi escono come immagine: i prezzi spariscono davvero dal file.</div>':'')+
+    '<div class="hint" style="margin:-6px 0 14px">Un\'immagine si può sempre ricalcare: impedisce il riuso facile, non quello determinato.</div>'+
+    '<div class="bt"><button class="btn c">Annulla</button><button class="btn pri k">Esporta</button></div></div>';
+  document.body.appendChild(bg);var studio={'Logo-signorotto':'Signorotto + Partners','Logo-superconnective':'Super Connective','Logo-eightoclock':"eight o' clock"}[(SETTINGS&&SETTINGS.logo)||''];
+  bg.querySelector('#ex_w').value='Copia per consultazione'+(studio?' — '+studio:'');
+  bg.querySelector('.c').onclick=function(){document.body.removeChild(bg)};
+  bg.querySelector('.k').onclick=function(){var o={dpi:+bg.querySelector('#ex_d').value,watermark:bg.querySelector('#ex_w').value,lock:bg.querySelector('#ex_l').checked};
+    document.body.removeChild(bg);$('out').style.display='block';$('out').textContent='Composizione e trasformazione in immagine…';
+    post('/api/export',{settings:S,items:sel,manual:MANUAL,commessa:$('commessa').value,flatten:true,dpi:o.dpi,watermark:o.watermark,lock:o.lock}).then(function(r){
+      if(r.error){$('out').textContent='ERRORE: '+r.error;return}
+      $('out').textContent=r.saved?('PDF immagine salvato ('+r.n+' fogli): '+r.saved):'Salvataggio annullato.'})}}
+function togliPrezzi(){var sel=items.filter(function(i){return i.sel});if(!sel.length)return dlg('Seleziona le pagine da cui togliere i prezzi.');
+  prog('Cerco i prezzi nel testo…','',0.3,'');
+  post('/api/prices',{items:sel.map(function(i){return {file:i.file,page:i.page}}),percent:false}).then(function(r){
+    if(r.error){progErr(r.error);return}var n=0,pages=0;
+    sel.forEach(function(it){var f=(r.found||{})[it.file]||{},rs=f[String(it.page)]||[];if(!rs.length)return;pages++;
+      it.marks=(it.marks||[]).filter(function(m){return !m.price}).concat(rs.map(function(q){n++;return {k:0,r:1,w:1,price:1,p:[[q[0],q[1]],[q[0]+q[2],q[1]+q[3]]]}}));it.noprice=true});
+    renderItems();relayout();
+    if(!n){progErr('Non ho trovato prezzi nel testo. Se il PDF è una scansione il testo non è leggibile: usa l\'evidenziatore rosso.');return}
+    prog(n+' prezzi coperti su '+pages+' pagin'+(pages==1?'a':'e'),'Controlla nel visore (in rosso): aggiungi o togli a mano con l\'evidenziatore. Per mandarlo via email usa «Esporta PDF immagine».',1,'ok')})}
 // ---------- finestre di dialogo interne (identiche in app e browser)
 function dlg(msg,o){o=o||{};return new Promise(function(res){
   var bg=document.createElement('div');bg.className='modal';

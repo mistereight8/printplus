@@ -255,8 +255,21 @@ final class MainWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUR
             } catch {
                 res = ["error": "\(error)"]
             }
-            if path == "/api/export", let r = res as? [String: Any], let p = r["path"] as? String {
-                DispatchQueue.main.async { self.saveExport(id, p, dstr(r["name"]), Int(dnum(r["n"]))) }
+            if path == "/api/export", let r = res as? [String: Any], var p = r["path"] as? String {
+                var name = dstr(r["name"])
+                if dbool(data["flatten"]) {
+                    do {
+                        let u = try Protect.flatten(URL(fileURLWithPath: p), dpi: dnum(data["dpi"], 200), watermark: dstr(data["watermark"]), lock: dbool(data["lock"]))
+                        p = u.path; name = u.lastPathComponent
+                    } catch let e as LayoutError {
+                        DispatchQueue.main.async { self.reply(id, ["error": e.message]) }; return
+                    } catch {
+                        DispatchQueue.main.async { self.reply(id, ["error": "\(error)"]) }; return
+                    }
+                }
+                let nm = name
+                let pp = p
+                DispatchQueue.main.async { self.saveExport(id, pp, nm, Int(dnum(r["n"]))) }
                 return
             }
             DispatchQueue.main.async { self.reply(id, res) }

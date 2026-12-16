@@ -98,6 +98,10 @@ enum SelfTest {
             ("23_colore_selettivo_sostitutiva", ["nesting": false, "orient": "pdf"],
              [["file": id, "page": 1, "copies": 1, "scale": "pct:50", "rot": 0, "zones": [[0, 0, 400, 300]]],
               ["file": id, "page": 1, "copies": 1, "scale": "100", "rot": 0, "crop": [90, 90, 320, 220], "reg": [100, 100, 300, 200]]]),
+            ("26_evidenziatore_nuvola", ["nesting": false, "orient": "pdf"],
+             [["file": id, "page": 1, "copies": 1, "scale": "pct:50", "rot": 0,
+               "marks": [["k": 1, "w": 60, "p": [[100, 100], [400, 300], [700, 200]]], ["k": 0, "r": 1, "w": 1, "p": [[250, 150], [350, 260]]]],
+               "clouds": [["r": [500, 350, 200, 120], "rev": "B"]]]]),
             ("04_rotazioni_specchi", ["nesting": false, "orient": "pdf"],
              items([1: ["rot": 90], 2: ["mh": true], 3: ["mv": true], 4: ["rot": 180, "mh": true], 5: ["scale": "fit:A3"]])),
         ]
@@ -229,6 +233,45 @@ enum SelfTest {
             if let fx2 = api.files.values.first(where: { $0.url.lastPathComponent.contains("autocad") }), let p = fx2.doc.page(at: 0) {
                 let x2 = XRay.scan(p)
                 print("X-Ray AutoCAD:", x2["images"] ?? "", "trasparenze", x2["transp"] ?? "")
+            }
+        }
+        // togli prezzi, livelli, PDF immagine
+        do {
+            let pu = out.appendingPathComponent("computo.pdf")
+            var box = CGRect(x: 0, y: 0, width: 595, height: 842)
+            if let c = CGContext(pu as CFURL, mediaBox: &box, nil) {
+                c.beginPDFPage(nil)
+                let rows = ["Descrizione                      Quantità    Prezzo unitario    Importo",
+                            "Muratura in blocchi              125,40      45,00              5.643,00",
+                            "Intonaco                         210,00      18,50              3.885,00",
+                            "TOTALE LAVORI                                                   € 9.528,00"]
+                for (i, r) in rows.enumerated() { Composer.drawText(c, r, at: CGPoint(x: 40, y: 780 - CGFloat(i) * 24), size: 10) }
+                c.endPDFPage(); c.closePDF()
+            }
+            let rr = api.addFile(pu)
+            if let f = api.files[dstr(rr["id"])] {
+                let found = Prices.find(f, alsoPercent: false)
+                print("Togli prezzi:", found[1]?.count ?? 0, "zone", found[1] ?? [])
+                if (found[1]?.count ?? 0) < 5 { print("ERRORE: prezzi non trovati"); fails += 1 }
+            }
+            let lv = out.appendingPathComponent("livelli.pdf")
+            print("Livelli:", Layers.list(lv))
+            if let nu = Layers.apply(lv, off: []), let d = PDFDocument(url: nu), let p = d.page(at: 0), let cg = p.pageRef {
+                let img = Adjust.image(p, cg, adj: [], maxPx: 400)
+                var px = -1
+                if let i2 = img, let dd = i2.dataProvider?.data, let b = CFDataGetBytePtr(dd) { px = Int(b[(i2.height * 7 / 8) * i2.bytesPerRow + (i2.width / 8) * 4]) }
+                print("Livello acceso: pixel", px, "(0 = nero, il livello di sfondo ora si vede)")
+                if px > 50 { print("ERRORE: livello non acceso"); fails += 1 }
+                try? FileManager.default.copyItem(at: nu, to: out.appendingPathComponent("27_livelli_acceso.pdfx"))
+            } else { print("ERRORE: livelli non applicati"); fails += 1 }
+            if let src = api.files[id]?.url {
+                do {
+                    let fl = try Protect.flatten(src, dpi: 100, watermark: "Copia per consultazione — prova", lock: true)
+                    let d = PDFDocument(url: fl)
+                    print("PDF immagine:", d?.pageCount ?? 0, "pagine, bloccato:", d?.allowsCopying == false, "testo:", (d?.page(at: 0)?.string ?? "").count, "caratteri")
+                    render(fl, prefix: out.appendingPathComponent("28_pdf_immagine"))
+                    if (d?.page(at: 0)?.string ?? "").count > 0 { print("ERRORE: il PDF immagine contiene ancora testo"); fails += 1 }
+                } catch { print("ERRORE PDF immagine", error); fails += 1 }
             }
         }
         // varianti, rilegatura a libretto, origami, anteprima reale

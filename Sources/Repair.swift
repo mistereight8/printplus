@@ -196,6 +196,15 @@ enum PDFRepair {
     // MARK: - scrittura
 
     static func appendUpdate(_ data: Data, _ text: String, _ fixes: [Fix], name: String) -> URL? {
+        return write(data, text, fixes.map { ($0.num, $0.gen, $0.dict, Optional($0.body)) }, name: name)
+    }
+
+    /// Oggetti semplici (non stream) riscritti in coda al file.
+    static func appendObjects(_ data: Data, _ text: String, _ objs: [(Int, Int, String)], name: String) -> URL? {
+        return write(data, text, objs.map { ($0.0, $0.1, $0.2, nil) }, name: name)
+    }
+
+    static func write(_ data: Data, _ text: String, _ fixes: [(Int, Int, String, Data?)], name: String) -> URL? {
         guard let tr = text.range(of: "trailer", options: .backwards),
               let sx = text.range(of: "startxref\\s+(\\d+)", options: [.regularExpression, .backwards]),
               tr.upperBound < sx.lowerBound else { return nil }
@@ -209,11 +218,15 @@ enum PDFRepair {
         var out = data
         if out.last != 10 { out.append(10) }
         var offsets: [(Int, Int, Int)] = []
-        for f in fixes.sorted(by: { $0.num < $1.num }) {
-            offsets.append((f.num, f.gen, out.count))
-            out.append("\(f.num) \(f.gen) obj\n\(f.dict)\nstream\n".data(using: .isoLatin1)!)
-            out.append(f.body)
-            out.append("\nendstream\nendobj\n".data(using: .isoLatin1)!)
+        for f in fixes.sorted(by: { $0.0 < $1.0 }) {
+            offsets.append((f.0, f.1, out.count))
+            if let body = f.3 {
+                out.append("\(f.0) \(f.1) obj\n\(f.2)\nstream\n".data(using: .isoLatin1)!)
+                out.append(body)
+                out.append("\nendstream\nendobj\n".data(using: .isoLatin1)!)
+            } else {
+                out.append("\(f.0) \(f.1) obj\n\(f.2)\nendobj\n".data(using: .isoLatin1)!)
+            }
         }
         let xref = out.count
         var x = "xref\n"
