@@ -91,8 +91,10 @@ enum Prices {
             func rect(_ r: NSRange) -> CGRect {
                 var u = CGRect.null
                 for k in r.location..<(r.location + r.length) {
+                    let ch = ns.character(at: k)
+                    if ch == 10 || ch == 13 || ch == 32 || ch == 9 { continue }
                     let b = p.characterBounds(at: k)
-                    if b.width > 0 || b.height > 0 { u = u.union(b) }
+                    if b.width > 0 && b.height > 0 && b.width < 200 { u = u.union(b) }
                 }
                 return u
             }
@@ -106,7 +108,7 @@ enum Prices {
             var heads: [CGRect] = []
             for m in header.matches(in: s, options: [], range: NSRange(location: 0, length: ns.length)) {
                 let r = rect(m.range)
-                if !r.isNull { cols.append((r.minX - 40)...(r.maxX + 40)); heads.append(r) }
+                if !r.isNull { cols.append((r.minX - 12)...(r.maxX + 12)); heads.append(r) }
             }
             var rects: [[Double]] = []
             for m in money.matches(in: s, options: [], range: NSRange(location: 0, length: ns.length)) {

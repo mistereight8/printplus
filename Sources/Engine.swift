@@ -519,6 +519,7 @@ enum Composer {
             return p
         }
         let keep = r.marks.filter { $0.keep }, drop = r.marks.filter { !$0.keep }
+        ctx.saveGState()                                         // la maschera vale per il disegno, non per nuvole e crocini
         if !keep.isEmpty { ctx.addPath(markPath(keep)); ctx.clip(using: .winding) }   // stampa solo le zone evidenziate
         ctx.saveGState()
         ctx.concatenate(pre)
@@ -547,6 +548,7 @@ enum Composer {
             ctx.saveGState(); ctx.setFillColor(NSColor.white.cgColor)
             ctx.addPath(markPath(drop)); ctx.fillPath(using: .winding); ctx.restoreGState()
         }
+        ctx.restoreGState()
         for c in r.clouds { drawCloud(ctx, box(c.r), c.rev) }
         if let g = r.reg { drawRegistration(ctx, box(g), r) }
         for d in r.details {
