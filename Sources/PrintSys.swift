@@ -126,6 +126,14 @@ enum PrintSys {
     }
 
     /// Opzioni del driver (lpoptions -l): chiave, nome, valori e valore predefinito.
+    static var cutCache: [String: [String: Any]?] = [:]
+    static func cutOption(_ printer: String) -> [String: Any]? {
+        if let c = cutCache[printer] { return c }
+        let o = driverOptions(printer).first { dstr($0["key"]).range(of: "cut", options: .caseInsensitive) != nil }
+        cutCache[printer] = o
+        return o
+    }
+
     static func driverOptions(_ printer: String) -> [[String: Any]] {
         guard !printer.isEmpty else { return [] }
         let skip: Set<String> = ["PageSize", "PageRegion", "ImageableArea", "PaperDimension", "media", "orientation-requested"]
@@ -162,8 +170,21 @@ enum PrintSys {
                  "-t", pdf.deletingPathExtension().lastPathComponent]
         let q = dstr(st["quality"])
         if !q.isEmpty { a += ["-o", "print-quality=" + q] }
-        // opzioni del driver scelte per questa stampante (tipo di carta, alimentazione, taglio…)
-        for (k, v) in ((st["driver"] as? [String: Any]) ?? [:]).sorted(by: { $0.key < $1.key }) {
+        // taglio del rotolo: sempre attivo salvo «stampa continua»
+        var drv = (st["driver"] as? [String: Any]) ?? [:]
+        if paper.isEmpty && dstr(st["ptype"]) != "fogli" {
+            let wantCut = st["cut"] == nil ? true : dbool(st["cut"])
+            if let o = cutOption(dstr(st["printer"])), let key = o["key"] as? String, let vals = o["values"] as? [String] {
+                let on = vals.first { $0.range(of: "page|on|true|yes|auto|cut", options: [.regularExpression, .caseInsensitive]) != nil
+                                      && $0.range(of: "none|off|no|disable|false|job", options: [.regularExpression, .caseInsensitive]) == nil }
+                let off = vals.first { $0.range(of: "none|off|^no|disable|false", options: [.regularExpression, .caseInsensitive]) != nil }
+                if let v = wantCut ? on : off { drv[key] = v }
+            } else if wantCut {
+                a += ["-o", "finishings=60"]      // IPP: taglio dopo ogni pagina
+            }
+        }
+        // opzioni del driver scelte per questa stampante (tipo di carta, alimentazione…)
+        for (k, v) in drv.sorted(by: { $0.key < $1.key }) {
             let s = dstr(v)
             if !s.isEmpty && k.range(of: "^[A-Za-z0-9_.\\-]+$", options: .regularExpression) != nil { a += ["-o", "\(k)=\(s)"] }
         }
