@@ -826,7 +826,12 @@ function seguiStampa(){
     var r={pending:[],problems:[],done:0,total:0,printing:false};
     rs.forEach(function(x,i){r.pending=r.pending.concat(x.pending||[]);r.done+=x.done||0;r.total+=x.total||0;r.printing=r.printing||x.printing;
       (x.problems||[]).forEach(function(p){if(rs.length>1)p.text=j.jobs[i].printer+': '+p.text;r.problems.push(p)})});
-    var errs=(r.problems||[]).filter(function(p){return p.error});checkNutria((r.problems||[]).map(function(p){return p.text}));
+    var errs=(r.problems||[]).filter(function(p){return p.error});if(JOB!==j)return;if(!j.fx)j.fx={};
+    (r.problems||[]).forEach(function(p){var t=(p.text||'').toLowerCase();
+      if(/inchiostro esaurito|toner esaurito|cartuccia/.test(t)&&p.error&&!j.fx.ink){j.fx.ink=1;
+        var mk=LAST_MARKERS.filter(function(m){return m.level>=0}).sort(function(a,b){return a.level-b.level})[0];horror((mk&&inkKey(mk))||'black')}
+      if(/incepp/.test(t)&&!j.fx.jam){j.fx.jam=1;nutria('inceppata')}
+      if(/carta esaurita|carica la carta/.test(t)&&p.error&&!j.fx.paper){j.fx.paper=1;nutria('finita')}});
     progErr(r.problems);
     if(!r.pending.length){clearInterval(j.timer);JOB=null;plotterAnim(false);
       prog('Stampa completata ✓',r.total+(r.total==1?' foglio':' fogli'),1,'ok');$('prog-cancel').style.display='none';stato(true);return}
@@ -866,7 +871,7 @@ function stato(quiet){
         bar+='<div class="ink" title="'+esc(m.name)+' '+m.level+'%" onclick="if(event.altKey)horror(inkKey({name:\''+esc(m.name).replace(/'/g,'')+'\',color:\''+m.color+'\'})||\'magenta\')"><i style="height:'+l+'%;background:'+m.color+'"></i></div>';});
       if(p.media.length)h+='<div class="hint" style="margin-top:8px">Carta caricata: '+esc(p.media.join(', '))+'</div>';
       if(p.firmware)h+='<div class="hint">Firmware: '+esc(p.firmware)+'</div>';
-      checkHorror(p);checkNutria(rs);
+      LAST_MARKERS=p.markers||[];
       $('pstate').textContent=p.state+(rs.length?' ⚠︎':'');
     }else{
       h='<div class="hint">Stato non disponibile'+(r.host?' da '+esc(r.host):'')+': '+esc(r.ipp_error||'')+'<br>Imposta l\'indirizzo IP della stampante in Impostazioni.</div>';
@@ -1516,7 +1521,7 @@ function provaA4(it){prog('Scelgo i punti critici della tavola…','',0.3,'');
 // =====================================================================
 // Cartuccia finita: l'inchiostro cola su tutta la finestra
 // =====================================================================
-var HORROR_SEEN={};
+var HORROR_SEEN={},LAST_MARKERS=[];
 // le voci «-report» sono solo informative (es. media-empty-report con il rotolo caricato): non sono problemi
 var BENIGN=/^(pronto|ready|idle|modalità sospensione|sleep|sleep mode|cartuccia hp originale installata|genuine hp cartridge installed|carta caricata|paper loaded)\.?$/i;
 function realReasons(r){return (r||[]).filter(function(x){return x&&!/-report$/i.test(x)&&!BENIGN.test(x)})}
