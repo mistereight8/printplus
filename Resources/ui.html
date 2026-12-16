@@ -1567,20 +1567,21 @@ var NUTRIA=['Ma secondo te che cazzo di superpotere ha una stampante?',
 var NUTRIA_I=Math.floor(Math.random()*NUTRIA.length);
 var NUTRIA_CARTA={
   inceppata:['La carta si è inceppata. Sono io. Sono incastrata qui dentro.','Apri lo sportello piano: ho gli occhiali.','Non tirare la carta di forza: ci sono anch\'io attaccata.'],
+  raster:['Fatto. Ora sono solo pixel: niente linee da rubare.','Vettori sbriciolati. Chi lo apre in AutoCAD trova solo un bel quadro.','Tavola pixelata con cura: si guarda, si stampa, non si copia.'],
   finita:['La carta è finita. Ammetto tutto: me la sono mangiata.','Carta esaurita. Era una pianta 1:100, molto saporita.','Metti un rotolo nuovo. Prometto di non toccarlo. Forse.']};
 function nutria(kind){if(kind===undefined&&++GOD_SUPER>=3){GOD_SUPER=0;$('superpoteri').checked=false;godMode();return}
   if(document.getElementById('nutria'))return;
   kind=kind||'superpoteri';
   var t=kind=='superpoteri'?NUTRIA[NUTRIA_I++%NUTRIA.length]:NUTRIA_CARTA[kind][Math.floor(Math.random()*NUTRIA_CARTA[kind].length)];
-  var img={superpoteri:'superpoteri',inceppata:'inceppata',finita:'carta-finita'}[kind];
+  var img={superpoteri:'superpoteri',inceppata:'inceppata',finita:'carta-finita',raster:'rasterizzato'}[kind];
   var d=document.createElement('div');d.id='nutria';
-  d.innerHTML='<div class="nb">'+esc(t)+(kind!='superpoteri'?'<div class="nh">'+(kind=='inceppata'?'Togli la carta inceppata dal plotter, poi riprendi la stampa.':'Carica un rotolo nuovo: la stampa riparte da sola.')+'</div>':'')+'</div>'+
+  d.innerHTML='<div class="nb">'+esc(t)+(kind!='superpoteri'?'<div class="nh">'+({inceppata:'Togli la carta inceppata dal plotter, poi riprendi la stampa.',finita:'Carica un rotolo nuovo: la stampa riparte da sola.',raster:'Il PDF salvato è fatto di immagini: si può guardare e stampare, non riusare nei programmi vettoriali.'})[kind]+'</div>':'')+'</div>'+
     '<img src="/art/'+img+'.jpg" alt="">'+
     '<button class="nx" title="Torna nel fosso">×</button>';
   document.body.appendChild(d);
   requestAnimationFrame(function(){d.classList.add('in')});
   function go(){d.classList.remove('in');setTimeout(function(){if(d.parentNode)d.parentNode.removeChild(d)},600)}
-  d.querySelector('.nx').onclick=go;if(kind=='superpoteri')setTimeout(go,9000);
+  d.querySelector('.nx').onclick=go;if(kind=='superpoteri'||kind=='raster')setTimeout(go,9000);
   $('superpoteri').checked=false}
 // carta inceppata o finita: la nutria compare una volta per episodio
 var NUTRIA_SEEN={};
@@ -1666,7 +1667,7 @@ function esportaImmagine(){var sel=selected();if(!sel.length)return dlg('Nessuna
     document.body.removeChild(bg);$('out').style.display='block';$('out').textContent='Composizione e trasformazione in immagine…';
     post('/api/export',{settings:S,items:sel,manual:MANUAL,commessa:$('commessa').value,flatten:true,dpi:o.dpi,watermark:o.watermark,lock:o.lock}).then(function(r){
       if(r.error){$('out').textContent='ERRORE: '+r.error;return}
-      $('out').textContent=r.saved?('PDF immagine salvato ('+r.n+' fogli): '+r.saved):'Salvataggio annullato.'})}}
+      $('out').textContent=r.saved?('PDF immagine salvato ('+r.n+' fogli): '+r.saved):'Salvataggio annullato.';if(r.saved)nutria('raster')})}}
 function togliPrezzi(){var sel=items.filter(function(i){return i.sel});if(!sel.length)return dlg('Seleziona le pagine da cui togliere i prezzi.');
   prog('Cerco i prezzi nel testo…','',0.3,'');
   post('/api/prices',{items:sel.map(function(i){return {file:i.file,page:i.page}}),percent:false}).then(function(r){
