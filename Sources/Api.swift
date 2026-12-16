@@ -365,6 +365,31 @@ final class Api {
     /// Fogli disposti a mano (trascinati nell'anteprima) oppure impaginazione automatica.
     func sheetsFor(_ pieces: [Piece], _ refs: [String: Ref], _ st: [String: Any], _ data: [String: Any]) throws -> [Sheet] {
         var out = try sheetsForRaw(pieces, refs, st, data)
+        // taglio attivo: ogni fila di tavole diventa un foglio a sé, così il plotter taglia tra una fila e l'altra
+        // (le tavole affiancate nella stessa fila restano da tagliare a mano: il plotter taglia solo di traverso)
+        let wantCut = st["cut"] == nil ? true : dbool(st["cut"])
+        if wantCut && dstr(st["ptype"]) != "fogli" && (data["manual"] as? [[String: Any]] ?? []).isEmpty {
+            let m = dnum(st["margin"], 5)
+            var split: [Sheet] = []
+            for sh in out {
+                guard sh.paper.isEmpty, sh.places.count > 1, sh.places.allSatisfy({ $0.tile.isEmpty }) else { split.append(sh); continue }
+                // file: gruppi di tavole che si sovrappongono in verticale
+                let ps = sh.places.sorted { $0.y < $1.y }
+                var rows: [[Place]] = []
+                var bottom = -1.0
+                for p in ps {
+                    if rows.isEmpty || p.y >= bottom - 0.01 { rows.append([p]); bottom = p.y + p.h }
+                    else { rows[rows.count - 1].append(p); bottom = max(bottom, p.y + p.h) }
+                }
+                if rows.count == 1 { split.append(sh); continue }
+                for r in rows {
+                    let top = r.map { $0.y }.min()!, bot = r.map { $0.y + $0.h }.max()!
+                    let moved = r.map { p -> Place in var q = p; q.y = p.y - top + m; return q }
+                    split.append(Sheet(across: sh.across, length: bot - top + 2 * m, copies: sh.copies, places: moved, paper: ""))
+                }
+            }
+            out = split
+        }
         // striscia di controllo scala: 14 mm in più in fondo ai fogli del rotolo
         if dbool(st["scaleguard"]) && dstr(st["ptype"]) != "fogli" {
             for i in out.indices where out[i].paper.isEmpty { out[i].length += 14 }
