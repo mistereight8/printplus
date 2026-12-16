@@ -430,7 +430,7 @@ body.fogli .roll-only{display:none}
     <option value="Logo-eightoclock">eight o' clock</option><option value="none">Nessuno (scritta Print+)</option></select></label>
   <div class="hint">Il tema chiaro o scuro segue quello del Mac.</div>
   <label style="margin-top:10px"><input type="checkbox" id="horrorchk" checked onchange="SETTINGS.horror=this.checked;post('/api/settings',{horror:this.checked})"> Animazioni per cartuccia finita, carta inceppata e carta finita</label>
-  <button class="btn small" onclick="var k=['magenta','cyan','yellow','black'];horror(k[Math.floor(Math.random()*4)])">Prova cartuccia</button>
+  <button class="btn small" onclick="var k=['magenta','cyan','yellow','black'].sort(function(){return Math.random()-.5});horror(k.slice(0,1+Math.floor(Math.random()*3)))">Prova cartuccia</button>
   <button class="btn small" onclick="nutria('inceppata')">Prova carta inceppata</button>
   <button class="btn small" onclick="nutria('finita')">Prova carta finita</button>
 </div>
@@ -831,7 +831,7 @@ function seguiStampa(){
     var errs=(r.problems||[]).filter(function(p){return p.error});if(JOB!==j)return;if(!j.fx)j.fx={};
     (r.problems||[]).forEach(function(p){var t=(p.text||'').toLowerCase();
       if(/inchiostro esaurito|toner esaurito|cartuccia/.test(t)&&p.error&&!j.fx.ink){j.fx.ink=1;
-        var mk=LAST_MARKERS.filter(function(m){return m.level>=0}).sort(function(a,b){return a.level-b.level})[0];horror((mk&&inkKey(mk))||'black',p.printer)}
+        var dead=LAST_MARKERS.filter(function(m){return m.level>=0&&m.level<=3}).map(inkKey).filter(Boolean);if(!dead.length){var mk=LAST_MARKERS.filter(function(m){return m.level>=0}).sort(function(a,b){return a.level-b.level})[0];dead=[(mk&&inkKey(mk))||'black']}horror(dead,p.printer)}
       if(/incepp/.test(t)&&!j.fx.jam){j.fx.jam=1;nutria('inceppata',p.printer)}
       if(/carta esaurita|carica la carta/.test(t)&&p.error&&!j.fx.paper){j.fx.paper=1;nutria('finita',p.printer)}});
     progErr(r.problems);
@@ -1543,22 +1543,31 @@ function checkHorror(p){if(SETTINGS&&SETTINGS.horror===false)return;
   (p.markers||[]).forEach(function(m){var k=inkKey(m);if(k&&m.level>5)delete HORROR_SEEN[k]});
   var m=empty.map(inkKey).filter(function(k){return k&&!HORROR_SEEN[k]})[0];
   if(m){HORROR_SEEN[m]=1;horror(m)}}
-function horror(key,printer){var H=HORROR[key]||HORROR.magenta;if(document.getElementById('horror'))return;
+var INK_NAME={magenta:'IL MAGENTA',cyan:'IL CIANO',yellow:'IL GIALLO',black:'IL NERO'};
+function horror(keys,printer){if(document.getElementById('horror'))return;
+  keys=[].concat(keys||'magenta').filter(function(k,i,a){return HORROR[k]&&a.indexOf(k)==i});if(!keys.length)keys=['magenta'];
+  var H=HORROR[keys[0]],cols=keys.map(function(k){return HORROR[k].c}),title,sub;
+  if(keys.length==1){title=H.t;sub=H.s}
+  else if(keys.length>=4){title='TUTTI I COLORI SONO MORTI';sub='Il plotter è ufficialmente un soprammobile.'}
+  else{var n=keys.map(function(k){return INK_NAME[k]});title=n.slice(0,-1).join(', ')+' E '+n[n.length-1].replace(/^IL /,'IL ')+' SONO MORTI';
+    sub=['Strage di cartucce: nessuna tavola sopravviverà.','Un massacro cromatico. I render piangono.','Il plotter sanguina da più ferite.'][Math.floor(Math.random()*3)]}
   var d=document.createElement('div');d.id='horror';
-  d.innerHTML='<canvas></canvas><div class="hz"><div class="ht">'+H.t.split(' ').map(function(w){return '<b style="white-space:nowrap;font-weight:inherit">'+w.split('').map(function(ch){return '<span style="animation-delay:'+(Math.random()*2).toFixed(2)+'s">'+ch+'</span>'}).join('')+'</b>'}).join(' ')+
-    '</div><div class="hs">'+H.s+'</div><div class="hn">'+(printer?'<b>'+esc(printer.replace(/_/g,' '))+'</b> — ':'')+'sostituisci la cartuccia: la stampante non stampa finché non lo fai.</div><button class="hb">Seppellisci la cartuccia</button></div>';
+  d.innerHTML='<canvas></canvas><div class="hz"><div class="ht">'+title.split(' ').map(function(w){return '<b style="white-space:nowrap;font-weight:inherit">'+w.split('').map(function(ch){return '<span style="animation-delay:'+(Math.random()*2).toFixed(2)+'s">'+ch+'</span>'}).join('')+'</b>'}).join(' ')+
+    '</div><div class="hs">'+sub+'</div><div class="hn">'+(printer?'<b>'+esc(printer.replace(/_/g,' '))+'</b> — ':'')+(keys.length>1?'sostituisci le cartucce':'sostituisci la cartuccia')+': la stampante non stampa finché non lo fai.</div><button class="hb">'+(keys.length>1?'Seppellisci le cartucce':'Seppellisci la cartuccia')+'</button></div>';
   document.body.appendChild(d);
   var cv=d.querySelector('canvas'),W=cv.width=innerWidth*devicePixelRatio,Hh=cv.height=innerHeight*devicePixelRatio,x=cv.getContext('2d'),dpr=devicePixelRatio;
-  var drips=[];for(var i=0;i<Math.round(innerWidth/14);i++)drips.push({x:Math.random()*W,w:(6+Math.random()*26)*dpr,y:0,v:(0.4+Math.random()*2.2)*dpr,a:Math.random()*6});
-  var t0=performance.now(),dark=key=='black';
+  // ogni colato prende uno dei colori finiti; la fascia in alto e il fondo finale sono a bande dei colori
+  var drips=[];for(var i=0;i<Math.round(innerWidth/14);i++)drips.push({x:Math.random()*W,w:(6+Math.random()*26)*dpr,y:0,v:(0.4+Math.random()*2.2)*dpr,a:Math.random()*6,c:cols[Math.floor(Math.random()*cols.length)]});
+  var fill=cols[0];
+  if(cols.length>1){var lg=x.createLinearGradient(0,0,W,0);cols.forEach(function(c,k){lg.addColorStop(k/(cols.length-1),c)});fill=lg}
+  var t0=performance.now(),dark=keys.length==1&&keys[0]=='black';
   function frame(t){var e=(t-t0)/1000;if(!document.body.contains(d))return;
-    x.clearRect(0,0,W,Hh);x.fillStyle=H.c;
+    x.clearRect(0,0,W,Hh);x.fillStyle=fill;
     var band=Math.min(Hh,(10+e*e*14)*dpr);x.fillRect(0,0,W,band*0.35);
-    drips.forEach(function(p){p.v*=1.012;p.y+=p.v*(1+Math.sin(e*3+p.a)*0.25);var L=Math.min(Hh*1.1,p.y);
+    drips.forEach(function(p){p.v*=1.012;p.y+=p.v*(1+Math.sin(e*3+p.a)*0.25);var L=Math.min(Hh*1.1,p.y);x.fillStyle=p.c;
       x.beginPath();x.moveTo(p.x-p.w/2,0);x.lineTo(p.x-p.w/2,L);x.arc(p.x,L,p.w/2,Math.PI,0,true);x.lineTo(p.x+p.w/2,0);x.fill();
       if(Math.random()<0.01&&L<Hh){x.beginPath();x.arc(p.x+(Math.random()-.5)*p.w,L+p.w*2,p.w*0.3,0,7);x.fill()}});
-    // dopo qualche secondo l'inchiostro copre tutto
-    if(e>2.2){x.globalAlpha=Math.min(0.9,(e-2.2)/2.5);x.fillRect(0,0,W,Hh);x.globalAlpha=1}
+    if(e>2.2){x.globalAlpha=Math.min(0.9,(e-2.2)/2.5);x.fillStyle=fill;x.fillRect(0,0,W,Hh);x.globalAlpha=1}
     var g=x.createRadialGradient(W/2,Hh/2,Hh*0.2,W/2,Hh/2,Hh*0.9);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,'+Math.min(.6,e/6)+')');x.fillStyle=g;x.fillRect(0,0,W,Hh);
     if(e>1.6)d.classList.add('show');
     requestAnimationFrame(frame)}
