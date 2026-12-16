@@ -89,12 +89,12 @@ enum Prices {
             let dt = Composer.displayTransform(p)
             let db = p.bounds(for: .cropBox).applying(dt)
             func rect(_ r: NSRange) -> CGRect {
+                // PDFSelection dà i riquadri reali del testo, riga per riga
+                guard let sel = p.selection(for: r) else { return .null }
                 var u = CGRect.null
-                for k in r.location..<(r.location + r.length) {
-                    let ch = ns.character(at: k)
-                    if ch == 10 || ch == 13 || ch == 32 || ch == 9 { continue }
-                    let b = p.characterBounds(at: k)
-                    if b.width > 0 && b.height > 0 && b.width < 200 { u = u.union(b) }
+                for line in sel.selectionsByLine() {
+                    let b = line.bounds(for: p)
+                    if b.width > 0 && b.height > 0 { u = u.union(b) }
                 }
                 return u
             }
