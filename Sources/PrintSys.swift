@@ -126,6 +126,14 @@ enum PrintSys {
     }
 
     /// Opzioni del driver (lpoptions -l): chiave, nome, valori e valore predefinito.
+    static var duplexCache: [String: [String: Any]?] = [:]
+    static func duplexOption(_ printer: String) -> [String: Any]? {
+        if let c = duplexCache[printer] { return c }
+        let o = driverOptions(printer).first { dstr($0["key"]).range(of: "duplex", options: .caseInsensitive) != nil }
+        duplexCache[printer] = o
+        return o
+    }
+
     static var cutCache: [String: [String: Any]?] = [:]
     static func cutOption(_ printer: String) -> [String: Any]? {
         if let c = cutCache[printer] { return c }
@@ -190,8 +198,20 @@ enum PrintSys {
         }
         let intent = dstr(st["intent"])
         if !intent.isEmpty { a += ["-o", "print-rendering-intent=" + intent] }
-        let sides = dstr(st["sides"])
-        if !paper.isEmpty && !sides.isEmpty && sides != "one-sided" { a += ["-o", "sides=" + sides] }
+        // fronte/retro sempre esplicito: alcune code (Brother, AirPrint) hanno il fronte-retro come predefinito
+        if !paper.isEmpty {
+            let sides = dstr(st["sides"]).isEmpty ? "one-sided" : dstr(st["sides"])
+            a += ["-o", "sides=" + sides]
+            if let o = duplexOption(dstr(st["printer"])), let key = o["key"] as? String, let vals = o["values"] as? [String] {
+                let want: String?
+                switch sides {
+                case "two-sided-long-edge": want = vals.first { $0.range(of: "NoTumble|LongEdge|DuplexNoTumble", options: [.regularExpression, .caseInsensitive]) != nil }
+                case "two-sided-short-edge": want = vals.first { $0.range(of: "Tumble|ShortEdge", options: [.regularExpression, .caseInsensitive]) != nil && $0.range(of: "NoTumble", options: .caseInsensitive) == nil }
+                default: want = vals.first { $0.range(of: "^(None|Off|False|Simplex|OneSided)$", options: [.regularExpression, .caseInsensitive]) != nil }
+                }
+                if let w = want { a += ["-o", "\(key)=\(w)"] }   // dopo le opzioni del driver: vince questa
+            }
+        }
         if copies > 1 && !paper.isEmpty { a += ["-o", "collate=true"] }
         for opt in dstr(st["extra"]).split(separator: " ") where !opt.isEmpty { a += ["-o", String(opt)] }
         return a + [pdf.path]
