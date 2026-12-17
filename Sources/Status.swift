@@ -27,29 +27,29 @@ final class StatusController: NSObject, NSMenuDelegate, NSWindowDelegate, NSDrag
     /// Icona nella barra: «croce» (la + a quattro colori, come l'icona dell'app), «croce_punti» (con un punto
     /// colorato in ogni spazio della croce) oppure «gocce» (i quattro punti). Il nero diventa grigio chiaro con la barra scura.
     static func icon() -> NSImage {
-        let style = dstr(Api.shared.settings()["baricon"], "croce")
+        let style = dstr(Api.shared.settings()["baricon"], "croce_punti")
         let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
             let dark = NSAppearance.current.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let C = NSColor(calibratedRed: 0, green: 160 / 255, blue: 227 / 255, alpha: 1)
             let M = NSColor(calibratedRed: 229 / 255, green: 0, blue: 126 / 255, alpha: 1)
             let Y = NSColor(calibratedRed: 1, green: 221 / 255, blue: 0, alpha: 1)
             let K = dark ? NSColor(calibratedWhite: 0.86, alpha: 1) : NSColor(calibratedRed: 0.12, green: 0.12, blue: 0.11, alpha: 1)
+            func arm(_ pts: [NSPoint], _ col: NSColor) {
+                let p = NSBezierPath(); p.move(to: pts[0]); for q in pts.dropFirst() { p.line(to: q) }; p.close(); col.setFill(); p.fill()
+            }
             if style != "gocce" {
-                let small = style == "croce_punti"
-                let t: CGFloat = small ? 3.6 : 4.4          // spessore dei bracci
-                let c: CGFloat = 9, h = t / 2, L: CGFloat = small ? 7.2 : 8.2
-                // bracci come nell'icona dell'app: alto ciano, destra magenta, basso giallo, sinistra nero, a punta verso il centro
-                func arm(_ pts: [NSPoint], _ col: NSColor) {
-                    let p = NSBezierPath(); p.move(to: pts[0]); for q in pts.dropFirst() { p.line(to: q) }; p.close(); col.setFill(); p.fill()
-                }
+                // «croce_punti» (predefinita): croce sottile come Hyper+, bracci CMYK, e un punto colorato oltre ogni estremità.
+                // «croce»: croce piena, come l'icona dell'app.
+                let thin = style != "croce"
+                let c: CGFloat = 9, h: CGFloat = thin ? 0.9 : 2.2, L: CGFloat = thin ? 3.6 : 8.2
                 arm([NSPoint(x: c - h, y: c - L), NSPoint(x: c + h, y: c - L), NSPoint(x: c + h, y: c - h), NSPoint(x: c, y: c), NSPoint(x: c - h, y: c - h)], C)
                 arm([NSPoint(x: c + L, y: c - h), NSPoint(x: c + L, y: c + h), NSPoint(x: c + h, y: c + h), NSPoint(x: c, y: c), NSPoint(x: c + h, y: c - h)], M)
                 arm([NSPoint(x: c + h, y: c + L), NSPoint(x: c - h, y: c + L), NSPoint(x: c - h, y: c + h), NSPoint(x: c, y: c), NSPoint(x: c + h, y: c + h)], Y)
                 arm([NSPoint(x: c - L, y: c + h), NSPoint(x: c - L, y: c - h), NSPoint(x: c - h, y: c - h), NSPoint(x: c, y: c), NSPoint(x: c - h, y: c + h)], K)
-                if small {
-                    let r: CGFloat = 1.55, d: CGFloat = 4.3
-                    for (p, col) in [(NSPoint(x: c - d, y: c - d), C), (NSPoint(x: c + d, y: c - d), M),
-                                     (NSPoint(x: c + d, y: c + d), Y), (NSPoint(x: c - d, y: c + d), K)] {
+                if thin {
+                    let r: CGFloat = 1.7, d: CGFloat = 7
+                    for (p, col) in [(NSPoint(x: c, y: c - d), C), (NSPoint(x: c + d, y: c), M),
+                                     (NSPoint(x: c, y: c + d), Y), (NSPoint(x: c - d, y: c), K)] {
                         col.setFill(); NSBezierPath(ovalIn: NSRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)).fill()
                     }
                 }
