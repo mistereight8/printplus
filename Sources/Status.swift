@@ -49,7 +49,7 @@ final class StatusController: NSObject, NSMenuDelegate, NSWindowDelegate, NSDrag
                 if thin {
                     let r: CGFloat = 1.35, d: CGFloat = 4
                     for (p, col) in [(NSPoint(x: c - d, y: c - d), C), (NSPoint(x: c + d, y: c - d), M),
-                                     (NSPoint(x: c - d, y: c + d), Y), (NSPoint(x: c + d, y: c + d), K)] {
+                                     (NSPoint(x: c + d, y: c + d), Y), (NSPoint(x: c - d, y: c + d), K)] {
                         col.setFill(); NSBezierPath(ovalIn: NSRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)).fill()
                     }
                 }
