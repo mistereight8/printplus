@@ -38,18 +38,18 @@ final class StatusController: NSObject, NSMenuDelegate, NSWindowDelegate, NSDrag
                 let p = NSBezierPath(); p.move(to: pts[0]); for q in pts.dropFirst() { p.line(to: q) }; p.close(); col.setFill(); p.fill()
             }
             if style != "gocce" {
-                // «croce_punti» (predefinita): croce sottile come Hyper+, bracci CMYK, e un punto colorato oltre ogni estremità.
+                // «croce_punti» (predefinita): croce sottile come Hyper+, bracci CMYK, e un punto colorato in ogni spazio tra i bracci.
                 // «croce»: croce piena, come l'icona dell'app.
                 let thin = style != "croce"
-                let c: CGFloat = 9, h: CGFloat = thin ? 0.9 : 2.2, L: CGFloat = thin ? 3.6 : 8.2
+                let c: CGFloat = 9, h: CGFloat = thin ? 0.9 : 2.2, L: CGFloat = thin ? 6.6 : 8.2
                 arm([NSPoint(x: c - h, y: c - L), NSPoint(x: c + h, y: c - L), NSPoint(x: c + h, y: c - h), NSPoint(x: c, y: c), NSPoint(x: c - h, y: c - h)], C)
                 arm([NSPoint(x: c + L, y: c - h), NSPoint(x: c + L, y: c + h), NSPoint(x: c + h, y: c + h), NSPoint(x: c, y: c), NSPoint(x: c + h, y: c - h)], M)
                 arm([NSPoint(x: c + h, y: c + L), NSPoint(x: c - h, y: c + L), NSPoint(x: c - h, y: c + h), NSPoint(x: c, y: c), NSPoint(x: c + h, y: c + h)], Y)
                 arm([NSPoint(x: c - L, y: c + h), NSPoint(x: c - L, y: c - h), NSPoint(x: c - h, y: c - h), NSPoint(x: c, y: c), NSPoint(x: c - h, y: c + h)], K)
                 if thin {
-                    let r: CGFloat = 1.7, d: CGFloat = 7
-                    for (p, col) in [(NSPoint(x: c, y: c - d), C), (NSPoint(x: c + d, y: c), M),
-                                     (NSPoint(x: c, y: c + d), Y), (NSPoint(x: c - d, y: c), K)] {
+                    let r: CGFloat = 1.35, d: CGFloat = 4
+                    for (p, col) in [(NSPoint(x: c - d, y: c - d), C), (NSPoint(x: c + d, y: c - d), M),
+                                     (NSPoint(x: c - d, y: c + d), Y), (NSPoint(x: c + d, y: c + d), K)] {
                         col.setFill(); NSBezierPath(ovalIn: NSRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)).fill()
                     }
                 }

@@ -432,7 +432,7 @@ body.fogli .roll-only{display:none}
   <label>Logo <select id="logosel"><option value="Logo-signorotto">Signorotto + Partners</option><option value="Logo-superconnective">Super Connective</option>
     <option value="Logo-eightoclock">eight o' clock</option><option value="none">Nessuno (scritta Print+)</option></select></label>
   <div class="hint">Il tema chiaro o scuro segue quello del Mac.</div>
-  <label style="margin-top:10px">Icona nella barra <select id="baricon" onchange="SETTINGS.baricon=this.value;post('/api/settings',{baricon:this.value})"><option value="croce_punti">Croce sottile con i punti</option><option value="croce">Croce piena</option><option value="gocce">Quattro gocce</option></select></label><br>
+  <label style="margin-top:10px">Icona nella barra <select id="baricon" onchange="SETTINGS.baricon=this.value;post('/api/settings',{baricon:this.value})"><option value="croce_punti">Croce con i quattro punti</option><option value="croce">Croce piena</option><option value="gocce">Quattro gocce</option></select></label><br>
   <label style="margin-top:10px"><input type="checkbox" id="seasonchk" checked onchange="SETTINGS.seasons=this.checked;post('/api/settings',{seasons:this.checked});seasonAuto()"> Temi delle stagioni e delle feste (Natale, solstizi, equinozi, Pasqua…)</label>
   <select id="seasonpv" onchange="if(this.value)seasonStart(this.value,true);this.value=''"><option value="">Anteprima di un tema…</option></select><br>
   <label style="margin-top:10px"><input type="checkbox" id="horrorchk" checked onchange="SETTINGS.horror=this.checked;post('/api/settings',{horror:this.checked})"> Animazioni per cartuccia finita, carta inceppata e carta finita</label>
