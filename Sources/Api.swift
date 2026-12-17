@@ -482,7 +482,9 @@ final class Api {
             return c
 
         case "/api/settings":
-            return saveSettings(data)
+            let r = saveSettings(data)
+            if data["baricon"] != nil { DispatchQueue.main.async { NotificationCenter.default.post(name: Notification.Name("PrintPlusIcon"), object: nil) } }
+            return r
 
         case "/api/preset":
             var pr = (settings()["presets"] as? [String: Any]) ?? [:]
