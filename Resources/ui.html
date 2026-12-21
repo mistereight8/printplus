@@ -85,6 +85,21 @@ table{border-collapse:collapse;width:100%}
 th,td{padding:7px 8px 7px 0;border-bottom:1px solid var(--rule);text-align:left}
 th{font-size:10.5px;text-transform:uppercase;color:var(--muted);letter-spacing:1.2px;font-weight:400}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.pall{display:flex;flex-wrap:wrap;gap:14px}
+.pbox{border:1px solid var(--rule);padding:12px 14px 10px;min-width:170px;cursor:pointer;position:relative}
+.pbox:hover{background:var(--hover)}
+.pbox.on{border:2px solid var(--ink);padding:11px 13px 9px}
+.pbox .tag{position:absolute;top:-9px;left:10px;background:var(--ink);color:var(--paper);font-size:9.5px;letter-spacing:1px;padding:2px 6px}
+.pbox .pn{font-weight:500;margin-bottom:2px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pbox .ps{font-size:11px;color:var(--muted);margin-bottom:10px}
+.pbox .ps.err{color:var(--warn)}
+.carts{display:flex;gap:10px;align-items:flex-end}
+.cart{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10.5px;color:var(--muted)}
+.cart .tk{width:22px;height:64px;border:1px solid var(--faint);position:relative;overflow:hidden;background:repeating-linear-gradient(0deg,transparent 0 15px,var(--rule) 15px 16px)}
+.cart .tk i{position:absolute;left:0;right:0;bottom:0}
+.cart.low .tk{border-color:var(--warn)}
+.cart.low b{color:var(--warn)}
+.cart b{font-weight:500;color:var(--ink)}
 .inkrow{display:flex;align-items:center;gap:12px;margin:7px 0}
 .inkrow .bar{flex:1;max-width:280px;height:10px;border:1px solid var(--rule);overflow:hidden}
 .inkrow .bar i{display:block;height:100%}
@@ -362,11 +377,12 @@ body.fogli .roll-only{display:none}
 
 <!-- ============================ STATO ============================ -->
 <section class="tab" id="t-stato">
-<div class="head"><h1>Stato e coda</h1><div class="meta">STAMPANTE SELEZIONATA</div></div>
+<div class="head"><h1>Stato e coda</h1><div class="meta">TUTTE LE STAMPANTI</div></div>
+<div class="card"><h2>Cartucce</h2><div id="st-all" class="pall"><span class="hint">Lettura in corso…</span></div></div>
 <div class="grid">
-  <div class="card"><h2>Plotter</h2><div id="st-info" class="hint">Lettura in corso…</div>
+  <div class="card"><h2>Stampante in uso — dettagli</h2><div id="st-info" class="hint">Lettura in corso…</div>
     <div class="row" style="margin-top:12px">
-      <button class="btn small" onclick="stato()">Aggiorna</button>
+      <button class="btn small" onclick="stato();statoAll()">Aggiorna</button>
       <a class="btn small" id="ews" target="_blank" style="text-decoration:none;display:none">Pannello web del plotter</a>
     </div></div>
   <div class="card"><h2>Coda di stampa</h2><div id="st-queue" class="hint"></div></div>
@@ -893,6 +909,28 @@ function stato(quiet){
   });
 }
 $('inkbar').onclick=$('pstate').onclick=function(){document.querySelector('nav button[data-t=stato]').click()};
+// riquadri con le cartucce di tutte le stampanti; la selezionata è evidenziata, clic = selezionala
+var ALLST=null;
+function inkShort(m){var k=inkKey(m);var t={cyan:'C',magenta:'M',yellow:'Y',black:'K'}[k];if(t)return /photo|foto|matte|opaco|mk|pk/i.test(m.name)?(/matte|opaco|mk/i.test(m.name)?'MK':'PK'):t;
+  return (m.name||'?').replace(/[^A-Za-z0-9]/g,'').slice(0,3).toUpperCase()}
+function drawAll(){if(!ALLST)return;var sel=S.printer||$('printer').value;
+  $('st-all').innerHTML=ALLST.length?ALLST.map(function(x){var on=x.printer==sel,h='',p=x.ipp;
+    h+='<div class="pbox'+(on?' on':'')+'" data-p="'+esc(x.printer)+'">'+(on?'<span class="tag">IN USO</span>':'');
+    h+='<div class="pn" title="'+esc(x.printer)+'">'+esc(x.printer)+'</div>';
+    if(p){var rs=realReasons(p.reasons);
+      h+='<div class="ps'+(rs.length?' err':'')+'">'+esc(p.state)+(rs.length?' — '+esc(rs.join(', ')):'')+(x.jobs?' · '+x.jobs+' in coda':'')+'</div>';
+      h+=p.markers.length?'<div class="carts">'+p.markers.map(function(m){var l=m.level<0?0:m.level,low=m.level>=0&&m.level<=10;
+        return '<div class="cart'+(low?' low':'')+'" title="'+esc(m.name)+'"><div class="tk"><i style="height:'+l+'%;background:'+m.color+'"></i></div><span>'+esc(inkShort(m))+'</span><b>'+(m.level<0?'?':m.level+'%')+'</b></div>'}).join('')+'</div>'
+        :'<div class="hint">Livelli non comunicati</div>';
+    }else h+='<div class="ps">'+(x.host?'non raggiungibile ('+esc(x.host)+')':'indirizzo IP non impostato')+(x.jobs?' · '+x.jobs+' in coda':'')+'</div>';
+    return h+'</div>'}).join(''):'<span class="hint">Nessuna stampante installata.</span>';
+  Array.prototype.forEach.call(document.querySelectorAll('#st-all .pbox'),function(b){b.onclick=function(){var p=b.getAttribute('data-p');if(p==$('printer').value)return;
+    $('printer').value=p;var e=document.createEvent('HTMLEvents');e.initEvent('change',true,false);$('printer').dispatchEvent(e);drawAll()}});
+}
+function statoAll(){api('/api/status_all').then(function(r){ALLST=r.printers||[];drawAll()})}
+document.querySelector('nav button[data-t=stato]').addEventListener('click',statoAll);
+$('printer').addEventListener('change',function(){setTimeout(drawAll,0)});
+setInterval(function(){if(!document.hidden&&$('t-stato').classList.contains('on'))statoAll()},60000);
 function annulla(id){dlg('Annullare il lavoro '+id+'?',{cancel:true,ok:'Annulla lavoro'}).then(function(ok){if(ok)post('/api/cancel',{id:id}).then(function(){stato()})})}
 setInterval(function(){if(!document.hidden)stato(true)},30000);
 

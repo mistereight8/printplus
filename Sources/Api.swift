@@ -684,6 +684,24 @@ final class Api {
             DispatchQueue.main.async { self.lastStatus = res }
             return res
 
+        case "/api/status_all":
+            // Stato di tutte le stampanti installate, letto in parallelo (timeout breve): un riquadro per stampante.
+            let s = settings()
+            let list = PrintSys.printers()
+            var out = [[String: Any]](repeating: [:], count: list.count)
+            let lock = NSLock()
+            DispatchQueue.concurrentPerform(iterations: list.count) { i in
+                let pr = list[i]
+                var host = dstr(printerCfg(pr, s)["printer_host"]).trimmingCharacters(in: .whitespaces)
+                if host.isEmpty { host = PrintSys.guessHost(pr) }
+                let cfg = printerCfg(pr, s)
+                var r: [String: Any] = ["printer": pr, "host": host, "jobs": PrintSys.queue(pr).count,
+                                        "type": dstr(cfg["type"], "rotolo")]
+                do { r["ipp"] = try IPP.status(host: host, timeout: 2.5) } catch let e as LayoutError { r["ipp_error"] = e.message } catch {}
+                lock.lock(); out[i] = r; lock.unlock()
+            }
+            return ["printers": out]
+
         case "/api/driver":
             let pr = q["p"] ?? dstr(settings()["printer"])
             return ["options": PrintSys.driverOptions(pr), "values": printerCfg(pr, settings())["driver"] ?? [String: Any]()]
