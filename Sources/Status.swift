@@ -27,7 +27,7 @@ final class StatusController: NSObject, NSMenuDelegate, NSWindowDelegate, NSDrag
     /// Icona nella barra: «croce» (la + a quattro colori, come l'icona dell'app), «croce_punti» (con un punto
     /// colorato in ogni spazio della croce) oppure «gocce» (i quattro punti). Il nero diventa grigio chiaro con la barra scura.
     static func icon() -> NSImage {
-        let style = dstr(Api.shared.settings()["baricon"], "hyper")
+        let style = dstr(Api.shared.settings()["baricon"], "foglio")
         let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
             let dark = NSAppearance.current.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let C = NSColor(calibratedRed: 0, green: 160 / 255, blue: 227 / 255, alpha: 1)
@@ -36,6 +36,22 @@ final class StatusController: NSObject, NSMenuDelegate, NSWindowDelegate, NSDrag
             let K = dark ? NSColor(calibratedWhite: 0.86, alpha: 1) : NSColor(calibratedRed: 0.12, green: 0.12, blue: 0.11, alpha: 1)
             func arm(_ pts: [NSPoint], _ col: NSColor) {
                 let p = NSBezierPath(); p.move(to: pts[0]); for q in pts.dropFirst() { p.line(to: q) }; p.close(); col.setFill(); p.fill()
+            }
+            if style == "foglio" {
+                // «+» dentro il foglio, tratto sottile come le icone di Hyper+, con i quattro angoli CMYK
+                let ink = dark ? NSColor.white : NSColor.black
+                let f = NSBezierPath(rect: NSRect(x: 2.2, y: 2.2, width: 13.6, height: 13.6))
+                f.lineWidth = 1.5; f.lineJoinStyle = .miter; ink.setStroke(); f.stroke()
+                let p = NSBezierPath(); p.lineWidth = 1.6; p.lineCapStyle = .butt
+                p.move(to: NSPoint(x: 9, y: 5.3)); p.line(to: NSPoint(x: 9, y: 12.7))
+                p.move(to: NSPoint(x: 5.3, y: 9)); p.line(to: NSPoint(x: 12.7, y: 9))
+                p.stroke()
+                let r: CGFloat = 1.5
+                for (q, col) in [(NSPoint(x: 2.2, y: 2.2), C), (NSPoint(x: 15.8, y: 2.2), M),
+                                 (NSPoint(x: 15.8, y: 15.8), Y), (NSPoint(x: 2.2, y: 15.8), K)] {
+                    col.setFill(); NSBezierPath(ovalIn: NSRect(x: q.x - r, y: q.y - r, width: 2 * r, height: 2 * r)).fill()
+                }
+                return true
             }
             if style == "hyper" {
                 // come le icone di Hyper+ nella barra: «+» sottile (tratto 1,7, estremità nette) in inchiostro,
