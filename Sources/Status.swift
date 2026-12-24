@@ -27,7 +27,7 @@ final class StatusController: NSObject, NSMenuDelegate, NSWindowDelegate, NSDrag
     /// Icona nella barra: «croce» (la + a quattro colori, come l'icona dell'app), «croce_punti» (con un punto
     /// colorato in ogni spazio della croce) oppure «gocce» (i quattro punti). Il nero diventa grigio chiaro con la barra scura.
     static func icon() -> NSImage {
-        let style = dstr(Api.shared.settings()["baricon"], "croce_punti")
+        let style = dstr(Api.shared.settings()["baricon"], "hyper")
         let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
             let dark = NSAppearance.current.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let C = NSColor(calibratedRed: 0, green: 160 / 255, blue: 227 / 255, alpha: 1)
@@ -36,6 +36,21 @@ final class StatusController: NSObject, NSMenuDelegate, NSWindowDelegate, NSDrag
             let K = dark ? NSColor(calibratedWhite: 0.86, alpha: 1) : NSColor(calibratedRed: 0.12, green: 0.12, blue: 0.11, alpha: 1)
             func arm(_ pts: [NSPoint], _ col: NSColor) {
                 let p = NSBezierPath(); p.move(to: pts[0]); for q in pts.dropFirst() { p.line(to: q) }; p.close(); col.setFill(); p.fill()
+            }
+            if style == "hyper" {
+                // come le icone di Hyper+ nella barra: «+» sottile (tratto 1,7, estremità nette) in inchiostro,
+                // più i quattro punti CMYK negli spazi tra le aste per distinguerla
+                let ink = dark ? NSColor.white : NSColor.black
+                let p = NSBezierPath(); p.lineWidth = 1.7; p.lineCapStyle = .butt
+                p.move(to: NSPoint(x: 9, y: 2.5)); p.line(to: NSPoint(x: 9, y: 15.5))
+                p.move(to: NSPoint(x: 2.5, y: 9)); p.line(to: NSPoint(x: 15.5, y: 9))
+                ink.setStroke(); p.stroke()
+                let r: CGFloat = 1.45, d: CGFloat = 4.1
+                for (q, col) in [(NSPoint(x: 9 - d, y: 9 - d), C), (NSPoint(x: 9 + d, y: 9 - d), M),
+                                 (NSPoint(x: 9 + d, y: 9 + d), Y), (NSPoint(x: 9 - d, y: 9 + d), K)] {
+                    col.setFill(); NSBezierPath(ovalIn: NSRect(x: q.x - r, y: q.y - r, width: 2 * r, height: 2 * r)).fill()
+                }
+                return true
             }
             if style != "gocce" {
                 // «croce_punti» (predefinita): croce sottile come Hyper+, bracci CMYK, e un punto colorato in ogni spazio tra i bracci.
