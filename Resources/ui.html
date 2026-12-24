@@ -48,6 +48,15 @@ input[type=text],input[type=number],select{font:inherit;font-size:12.5px;padding
 input[type=text]:focus,input[type=number]:focus,select:focus{border-color:var(--ink)}
 input[type=number]{width:70px}
 input[type=checkbox]{accent-color:var(--ink)}
+.hpi{vertical-align:-3px;margin-right:6px;flex:none}
+.hpi .hi{stroke:currentColor}.hpi .ha{stroke:var(--acc)}.hpi .fl.hi{fill:currentColor;stroke:none}.hpi .fl.ha{fill:var(--acc);stroke:none}
+.btn.small .hpi{vertical-align:-2px;margin-right:5px}
+.btn.ico .hpi{margin:0}.btn.ico{padding:2px 6px}
+nav button .ic.hp{border:0;width:20px;height:20px;color:var(--muted);background:none}
+nav button .ic.hp .hpi{margin:0}
+nav button.on .ic.hp{background:none;color:var(--ink)}
+nav button:hover .ic.hp{color:var(--ink)}
+.tbtn .hpi{vertical-align:-3px}
 .btn{border:1px solid var(--ink);background:transparent;color:var(--ink);padding:5px 14px;border-radius:0;cursor:pointer;font:inherit;font-size:12.5px;letter-spacing:.2px}
 .btn:hover{background:var(--hover)}
 .btn.pri{background:var(--ink);color:var(--paper);font-weight:500}
@@ -232,15 +241,15 @@ body.fogli .roll-only{display:none}
   <div class="mymeta" onclick="if(event.altKey)matrix()">PRINT+ <span id="ver"></span></div>
   <div class="slabel">Stampa</div>
   <nav>
-    <button data-t="stampa" class="on"><span class="ic">P</span>Stampa</button>
-    <button data-t="stato"><span class="ic">S</span>Stato e coda</button>
-    <button data-t="registro"><span class="ic">R</span>Registro</button>
-    <button data-t="imp"><span class="ic">I</span>Impostazioni</button>
+    <button data-t="stampa" class="on"><span class="ic hp" data-icon="print"></span>Stampa</button>
+    <button data-t="stato"><span class="ic hp" data-icon="inks"></span>Stato e coda</button>
+    <button data-t="registro"><span class="ic hp" data-icon="ledger"></span>Registro</button>
+    <button data-t="imp"><span class="ic hp" data-icon="sliders"></span>Impostazioni</button>
   </nav>
   <div class="sidefoot">
     <span id="pstate" title="Stato della stampante"></span>
     <div id="inkbar" title="Livelli inchiostro"></div>
-    <button class="tbtn" onclick="esci()">Esci da Print+</button>
+    <button class="tbtn" data-icon="exit" onclick="esci()">Esci da Print+</button>
   </div>
 </aside>
 <main>
@@ -254,8 +263,8 @@ body.fogli .roll-only{display:none}
       <div class="seg"><button id="v-elenco" class="on" onclick="setView('elenco')">Elenco</button><button id="v-pagine" onclick="setView('pagine')">Pagine</button></div></div>
     <div class="row" style="margin-bottom:10px">
       <label style="flex:1;margin:0">Commessa <input id="commessa" type="text" style="flex:1" placeholder="es. 2026-14 Concessionaria JLR"></label>
-      <button class="btn small" onclick="apriProgetto()" title="Apri un progetto di stampa salvato (.printplus)">Apri progetto</button>
-      <button class="btn small" onclick="salvaProgetto()" title="Salva tavole, scale, porzioni e opzioni per ristamparle in futuro">Salva progetto</button>
+      <button class="btn small" data-icon="open" onclick="apriProgetto()" title="Apri un progetto di stampa salvato (.printplus)">Apri progetto</button>
+      <button class="btn small" data-icon="save" onclick="salvaProgetto()" title="Salva tavole, scale, porzioni e opzioni per ristamparle in futuro">Salva progetto</button>
     </div>
     <div id="checks"></div>
     <div id="raws"></div>
@@ -270,11 +279,11 @@ body.fogli .roll-only{display:none}
         <option value="mh">Rifletti ⇋</option><option value="mv">Rifletti ⇅</option><option value="m0">Togli riflessioni</option></select>
       <button class="btn small" onclick="selAll(true)">Tutte</button>
       <button class="btn small" onclick="selAll(false)">Nessuna</button>
-      <button class="btn small" onclick="svuota()">Svuota</button>
-      <button class="btn small" onclick="fascicolo()" title="Copertina, separatori, pagine bianche, impaginazione a libretto">Fascicolo…</button>
-      <button class="btn small" onclick="libretto3D()" title="Sfoglia le tavole selezionate come un libro">Sfoglia</button>
-      <button class="btn small" onclick="togliPrezzi()" title="Copre importi e colonne di prezzo nelle pagine selezionate">Togli prezzi</button>
-      <button class="btn small" onclick="magicLayout()" title="Composizioni automatiche delle tavole e immagini selezionate">Magic Layout…</button>
+      <button class="btn small" data-icon="trash" onclick="svuota()">Svuota</button>
+      <button class="btn small" data-icon="book" onclick="fascicolo()" title="Copertina, separatori, pagine bianche, impaginazione a libretto">Fascicolo…</button>
+      <button class="btn small" data-icon="flip" onclick="libretto3D()" title="Sfoglia le tavole selezionate come un libro">Sfoglia</button>
+      <button class="btn small" data-icon="noprice" onclick="togliPrezzi()" title="Copre importi e colonne di prezzo nelle pagine selezionate">Togli prezzi</button>
+      <button class="btn small" data-icon="magic" onclick="magicLayout()" title="Composizioni automatiche delle tavole e immagini selezionate">Magic Layout…</button>
     </div>
     <div id="items"></div>
   </div>
@@ -284,7 +293,7 @@ body.fogli .roll-only{display:none}
     <div class="row" style="margin-bottom:8px">
       <label>Preset <select id="preset"><option value="">—</option></select></label>
       <button class="btn small" onclick="salvaPreset()">Salva come preset</button>
-      <button class="btn small" onclick="eliminaPreset()">Elimina</button>
+      <button class="btn small" data-icon="trash" onclick="eliminaPreset()">Elimina</button>
     </div>
     <div class="rotolo-only">
     <label>Orientamento sul rotolo <select class="opt" id="orient">
@@ -301,7 +310,7 @@ body.fogli .roll-only{display:none}
     <label title="Barra di 100 mm e barre di scala in fondo al foglio: si misura con il righello per scoprire se la stampa è stata ridimensionata"><input type="checkbox" class="opt" id="scaleguard"> Controllo scala (barra da 100 mm)</label>
     <label title="Linee di taglio dritte da bordo a bordo, numerate nell'ordine, per la taglierina"><input type="checkbox" class="opt" id="guillotine"> Tagli a ghigliottina numerati</label>
     <label title="Sblocca le funzioni nascoste della stampante"><input type="checkbox" id="superpoteri" onchange="if(this.checked)nutria()"> Superpoteri</label><br>
-    <div class="row" style="margin:2px 0 10px"><button class="btn small rbtn" id="stampbtn" onclick="toggleStamp()">Timbro: spento</button>
+    <div class="row" style="margin:2px 0 10px"><button class="btn small rbtn" id="stampbtn" data-icon="stamp" onclick="toggleStamp()">Timbro: spento</button>
       <input type="checkbox" class="opt" id="stamp" style="display:none"><span class="hint">testo, data e scala sulle tavole</span></div>
     <div id="stampopts" style="display:none;margin:-2px 0 10px;padding-left:10px;border-left:2px solid var(--ink)">
       <label>Testo <select class="opt" id="stamp_text"><option value="">nessuno</option><option>BOZZA</option><option>PER APPROVAZIONE</option>
@@ -333,7 +342,7 @@ body.fogli .roll-only{display:none}
     </div>
     <div class="row" style="margin:-4px 0 8px"><span class="hint">Clic su un foglio: anteprima reale, piegatura 3D, controluce, scala umana</span><div class="spacer"></div>
       <span id="manpill" class="pill" style="display:none">disposto a mano</span>
-      <button class="btn small" onclick="disponi()">Disponi a mano</button><button class="btn small" onclick="paccoComune()">Pacco per il Comune</button></div>
+      <button class="btn small" data-icon="hand" onclick="disponi()">Disponi a mano</button><button class="btn small" data-icon="parcel" onclick="paccoComune()">Pacco per il Comune</button></div>
     <div id="layerr" class="err"></div>
     <div id="sheets"><span class="hint">Carica dei PDF per vedere l'impaginazione.</span></div>
   </div>
@@ -355,9 +364,9 @@ body.fogli .roll-only{display:none}
     <div class="row" id="drvmain" style="margin-bottom:6px"></div>
     <div id="drvall" style="display:none;margin-bottom:8px"></div>
     <div class="row">
-      <button class="btn pri" onclick="stampa()">Stampa</button>
-      <button class="btn" onclick="esporta()">Esporta PDF impaginato</button>
-      <button class="btn" onclick="esportaImmagine()" title="PDF fatto di immagini, con filigrana e blocco: non riutilizzabile in AutoCAD o Illustrator">Esporta PDF immagine…</button>
+      <button class="btn pri" data-icon="print" onclick="stampa()">Stampa</button>
+      <button class="btn" data-icon="pdf" onclick="esporta()">Esporta PDF impaginato</button>
+      <button class="btn" data-icon="image" onclick="esportaImmagine()" title="PDF fatto di immagini, con filigrana e blocco: non riutilizzabile in AutoCAD o Illustrator">Esporta PDF immagine…</button>
       <label style="margin:0"><input type="checkbox" class="opt" id="dry_run"> Modalità prova</label>
       <span class="pill" id="drypill">PROVA: non viene stampato nulla</span>
     </div>
@@ -382,7 +391,7 @@ body.fogli .roll-only{display:none}
 <div class="grid">
   <div class="card"><h2>Stampante in uso — dettagli</h2><div id="st-info" class="hint">Lettura in corso…</div>
     <div class="row" style="margin-top:12px">
-      <button class="btn small" onclick="stato();statoAll()">Aggiorna</button>
+      <button class="btn small" data-icon="update" onclick="stato();statoAll()">Aggiorna</button>
       <a class="btn small" id="ews" target="_blank" style="text-decoration:none;display:none">Pannello web del plotter</a>
     </div></div>
   <div class="card"><h2>Coda di stampa</h2><div id="st-queue" class="hint"></div></div>
@@ -429,8 +438,8 @@ body.fogli .roll-only{display:none}
   <label>Indirizzo IP <input class="pcfg" data-k="printer_host" type="text" placeholder="automatico"></label>
   <div class="hint" style="margin-bottom:10px">Serve solo per leggere inchiostri e stato. Lo trovi sul pannello della stampante, nelle impostazioni di rete.</div>
   <label style="display:flex">Opzioni driver aggiuntive <input class="pcfg" data-k="extra" type="text" style="flex:1" placeholder="es. HPPaperType=Bond"></label>
-  <div class="row"><button class="btn small" onclick="opzioni()">Mostra opzioni del driver</button>
-    <button class="btn small cfg-rotolo" onclick="provaOrient()">Stampa foglio di prova orientamento</button></div>
+  <div class="row"><button class="btn small" data-icon="sliders" onclick="opzioni()">Mostra opzioni del driver</button>
+    <button class="btn small cfg-rotolo" data-icon="proof" onclick="provaOrient()">Stampa foglio di prova orientamento</button></div>
   <div class="hint cfg-rotolo" style="margin-top:6px">Il foglio di prova (420 × 297 mm, più largo che lungo) ha una freccia verso il bordo che deve uscire per primo.
   Se esce ruotato o con la scritta storta, il driver ruota da solo i fogli orizzontali: usa «Automatico verticale».</div>
   <pre id="optout" style="display:none;margin-top:10px"></pre>
@@ -618,14 +627,14 @@ function renderChecks(){
   $('checks').innerHTML=ks.map(function(k){var c=CHECKS[k];
     return '<div class="checks"><div class="row"><b>Controllo di '+esc(c.name)+'</b><div class="spacer"></div><button class="x" title="Nascondi" onclick="delete CHECKS[\''+k+'\'];renderChecks()">×</button></div>'+
       c.list.map(function(x){return '<div class="'+(x.level=='err'?'err':'hint')+'">'+(x.level=='err'?'⚠︎ ':'')+(x.page?'p.'+x.page+' — ':'')+esc(x.text)+
-        (x.kind=='transp'?' <button class="btn small" onclick="comeImmagine(\''+k+'\','+x.page+')">Stampa come immagine</button>':'')+'</div>'}).join('')+'</div>'}).join('')}
+        (x.kind=='transp'?' <button class="btn small" data-icon="image" onclick="comeImmagine(\''+k+'\','+x.page+')">Stampa come immagine</button>':'')+'</div>'}).join('')+'</div>'}).join('')}
 function comeImmagine(f,pg){items.forEach(function(i){if(i.file==f&&i.page==pg)i.raster=true});renderItems();relayout()}
 // ---------- HP-GL/2: inviati così come sono
 var RAWS=[];
 window.__raw=function(r){RAWS.push(r);renderRaws()};
 function renderRaws(){$('raws').innerHTML=RAWS.length?'<div class="hint" style="margin-bottom:4px">File HP-GL/2 — vengono mandati al plotter così come sono, senza impaginazione:</div>'+
   RAWS.map(function(r,k){return '<div class="rawrow"><span class="tag">HP-GL/2</span><b style="flex:1">'+esc(r.name)+'</b><span class="hint">'+Math.round(r.size/1024)+' KB</span>'+
-    '<input type="number" min="1" value="1" style="width:46px" id="rawc'+k+'" title="Copie"><button class="btn small" onclick="stampaRaw('+k+')">Invia al plotter</button>'+
+    '<input type="number" min="1" value="1" style="width:46px" id="rawc'+k+'" title="Copie"><button class="btn small" data-icon="send" onclick="stampaRaw('+k+')">Invia al plotter</button>'+
     '<button class="x" onclick="RAWS.splice('+k+',1);renderRaws()">×</button></div>'}).join('')+'<div style="height:10px"></div>':''}
 function stampaRaw(k){var r=RAWS[k],c=parseInt($('rawc'+k).value)||1;if(!S.printer)return dlg('Scegli la stampante.');
   dlg('Inviare «'+r.name+'» ('+c+(c==1?' copia':' copie')+') a «'+S.printer+'» senza modifiche?',{cancel:true,ok:'Invia'}).then(function(ok){if(!ok)return;
@@ -683,11 +692,11 @@ function renderItems(){
       '<div class="ctl"><input type="number" min="1" value="'+it.copies+'" title="Copie" onchange="items['+k+'].copies=Math.max(1,parseInt(this.value)||1);relayout()">'+
       '<select onchange="setScale('+k+',this.value)">'+scaleOptions(it.scale)+'</select>'+
       '<select title="Rotazione" onchange="items['+k+'].rot=parseInt(this.value);renderItems();relayout()">'+[0,90,180,270].map(function(r){return '<option value="'+r+'"'+(it.rot==r?' selected':'')+'>'+(r==0?'0°':r==90?'90° ↻':r==180?'180°':'270° ↺')+'</option>'}).join('')+'</select>'+
-      '<button class="btn small rbtn'+(it.mh?' on':'')+'" title="Rifletti orizzontalmente (specchio sinistra/destra)" onclick="items['+k+'].mh=!items['+k+'].mh;renderItems();relayout()">⇋</button>'+
-      '<button class="btn small rbtn'+(it.mv?' on':'')+'" title="Rifletti verticalmente (specchio sopra/sotto)" onclick="items['+k+'].mv=!items['+k+'].mv;renderItems();relayout()">⇅</button>'+
+      '<button class="btn small ico rbtn'+(it.mh?' on':'')+'" title="Rifletti orizzontalmente (specchio sinistra/destra)" onclick="items['+k+'].mh=!items['+k+'].mh;renderItems();relayout()">'+ICON('mirrorh',14)+'</button>'+
+      '<button class="btn small ico rbtn'+(it.mv?' on':'')+'" title="Rifletti verticalmente (specchio sopra/sotto)" onclick="items['+k+'].mv=!items['+k+'].mv;renderItems();relayout()">'+ICON('mirrorv',14)+'</button>'+
       '<select class="psel" title="Stampante per questa tavola" onchange="items['+k+'].printer=this.value;relayout()"><option value="">'+($('route').checked?'automatica':'principale')+'</option>'+
         PRINTERS.map(function(p){return '<option'+(it.printer==p?' selected':'')+'>'+esc(p)+'</option>'}).join('')+'</select>'+
-      '<button class="btn small" title="Visore: zoom, lente, righello, misure, scala calibrata, porzioni, dettagli" onclick="visore('+k+')">🔍</button>'+
+      '<button class="btn small ico" title="Visore: zoom, lente, righello, misure, scala calibrata, porzioni, dettagli" onclick="visore('+k+')">'+ICON('lens',14)+'</button>'+
       '<button class="x" title="Rimuovi" onclick="items.splice('+k+',1);renderItems();relayout()">×</button></div></div>';
   }).join('');
 }
@@ -713,7 +722,7 @@ $('allscale').onchange=function(){var v=this.value;if(!v)return;this.value='';
   function ap(s){if(!s)return;items.forEach(function(i){if(i.sel)i.scale=s});renderItems();relayout()}
   if(v=='arch:ask')askArch(ap);else ap(v)};
 // ---------- timbro (facoltativo)
-function showStamp(){var on=$('stamp').checked;$('stampbtn').textContent='Timbro: '+(on?'acceso':'spento');$('stampbtn').classList.toggle('on',on);
+function showStamp(){var on=$('stamp').checked;$('stampbtn').innerHTML=ICON('stamp',13)+'Timbro: '+(on?'acceso':'spento');$('stampbtn').classList.toggle('on',on);
   $('stampopts').style.display=on?'block':'none';$('stampcust').style.display=$('stamp_text').value=='custom'?'':'none'}
 $('stamp_text').addEventListener('change',showStamp);
 function toggleStamp(){$('stamp').checked=!$('stamp').checked;showStamp();onOpt()}
@@ -942,7 +951,7 @@ function archivio(){
     $('arch').innerHTML='<table><tr><th>Data</th><th>Commessa</th><th>Tavole</th><th>Stampante</th><th class="n">Fogli</th><th></th></tr>'+
       r.map(function(a){var t=(a.tavole||[]);return '<tr><td>'+esc(a.date||'')+'</td><td>'+esc(a.commessa||'—')+'</td><td title="'+esc(t.join(', '))+'">'+
         esc(t.slice(0,3).join(', '))+(t.length>3?' e altre '+(t.length-3):'')+'</td><td>'+esc(a.printer||'')+'</td><td class="n">'+(a.fogli||'')+'</td>'+
-        '<td style="white-space:nowrap"><button class="btn small" onclick="ristampa(\''+a.id+'\',\''+esc(a.printer||'')+'\')">Ristampa</button> '+
+        '<td style="white-space:nowrap"><button class="btn small" data-icon="print" onclick="ristampa(\''+a.id+'\',\''+esc(a.printer||'')+'\')">Ristampa</button> '+
         '<button class="btn small" onclick="call(\'/api/archive_open\',{id:\''+a.id+'\'})">Apri</button> '+
         '<button class="x" title="Elimina dall\'archivio" onclick="eliminaArch(\''+a.id+'\')">×</button></td></tr>'}).join('')+'</table>';
   });
@@ -953,7 +962,7 @@ function ristampa(id,pr){
   var bg=document.createElement('div');bg.className='modal';
   bg.innerHTML='<div class="box"><div class="msg"><b>Ristampa identica</b></div><div class="frm"><span>Stampante</span><select id="rp">'+$('printer').innerHTML+'</select></div>'+
     '<div class="hint" style="margin:-8px 0 14px">Stessi fogli e stesse opzioni della stampa originale.</div>'+
-    '<div class="bt"><button class="btn c">Annulla</button><button class="btn pri k">Ristampa</button></div></div>';
+    '<div class="bt"><button class="btn c">Annulla</button><button class="btn pri k" data-icon="print">Ristampa</button></div></div>';
   document.body.appendChild(bg);var s=bg.querySelector('#rp');if(pr)s.value=pr;
   bg.querySelector('.c').onclick=function(){document.body.removeChild(bg)};
   bg.querySelector('.k').onclick=function(){var p=s.value;document.body.removeChild(bg);
@@ -997,12 +1006,12 @@ function visore(k){
   v.innerHTML='<div class="vbar"><b style="margin-right:8px">'+esc(it.name)+' · p.'+it.page+'</b>'+
     '<div class="seg" id="vtools">'+[['sposta','Sposta'],['misura','Misura'],['calibra','Calibra scala'],['porzione','Porzione'],['dettaglio','Dettaglio'],['zone','Zone a colori'],['evidenzia','Evidenziatore'],['nuvola','Nuvola rev.']].map(function(t){
       return '<button data-t="'+t[0]+'"'+(t[0]=='sposta'?' class="on"':'')+'>'+t[1]+'</button>'}).join('')+'</div>'+
-    '<button class="btn small rbtn" id="vlens" title="Lente d\'ingrandimento (tasto L)">Lente</button>'+
-    '<button class="btn small rbtn on" id="vruler" title="Righello in mm sui bordi">Righello</button>'+
-    '<button class="btn small rbtn" id="vlay" title="Livelli del PDF (layer di AutoCAD): accendi e spegni">Livelli</button>'+
-    '<button class="btn small rbtn" id="vxray" title="Struttura della tavola: immagini con i dpi, testi, trasparenze">X-Ray</button>'+
-    '<button class="btn small" id="vproof" title="A4 con i punti critici della tavola in scala di stampa">Prova A4</button>'+
-    '<button class="btn small rbtn" id="vcolb" title="Luminosità, contrasto, saturazione, varianti e qualità di questa tavola">Colore e qualità</button>'+
+    '<button class="btn small rbtn" data-icon="lens" id="vlens" title="Lente d\'ingrandimento (tasto L)">Lente</button>'+
+    '<button class="btn small rbtn on" data-icon="ruler" id="vruler" title="Righello in mm sui bordi">Righello</button>'+
+    '<button class="btn small rbtn" data-icon="layers" id="vlay" title="Livelli del PDF (layer di AutoCAD): accendi e spegni">Livelli</button>'+
+    '<button class="btn small rbtn" data-icon="xray" id="vxray" title="Struttura della tavola: immagini con i dpi, testi, trasparenze">X-Ray</button>'+
+    '<button class="btn small" data-icon="proof" id="vproof" title="A4 con i punti critici della tavola in scala di stampa">Prova A4</button>'+
+    '<button class="btn small rbtn" data-icon="color" id="vcolb" title="Luminosità, contrasto, saturazione, varianti e qualità di questa tavola">Colore e qualità</button>'+
     '<span id="hlbox" style="display:none;margin-left:6px"><span class="seg"><button data-k="1" class="on" title="Stampa solo le parti evidenziate" style="color:#1f8a4c">● Stampa</button><button data-k="0" title="Non stampare le parti evidenziate" style="color:#d0342c">● Non stampare</button></span>'+
       ' <span class="seg" id="hlmode"><button data-m="pen" class="on">Pennello</button><button data-m="rect">Rettangolo</button><button data-m="gomma">Gomma</button></span>'+
       ' <input type="range" id="hlw" min="2" max="120" value="20" style="width:90px;vertical-align:middle" title="Larghezza del pennello"> <span id="hlwv">20 mm</span>'+
@@ -1843,5 +1852,22 @@ document.addEventListener('dragover',function(e){e.preventDefault()});
 document.addEventListener('drop',function(e){e.preventDefault()});
 $('ews').addEventListener('click',function(e){e.preventDefault();call('/api/apri',{url:this.href})});
 init();
+// ---------- icone nello stile di Hyper+ (griglia 20×20, tratto in inchiostro, un dettaglio in vermiglio)
+var HPSPEC={"print":[["L",[[6,7.5],[6,3],[14,3],[14,7.5]],0,0,0,0.85],["R",3,7.5,14,6,1,0,0,1.0],["L",[[6,11.5],[6,17],[14,17],[14,11.5]],0,0,0,1.0],["L",[[8,14.4],[12,14.4]],0,1,0,1.2]],"inks":[["R",3,3.5,4,13.5,0.8,0,0,1.0],["R",8,3.5,4,13.5,0.8,0,0,1.0],["R",13,3.5,4,13.5,0.8,0,0,1.0],["L",[[3,11],[7,11]],0,0,0,0.85],["L",[[8,7.5],[12,7.5]],0,0,0,0.85],["R",13,13.5,4,3.5,0,1,1,1.0]],"ledger":[["R",4,2.5,12,15,1,0,0,1.0],["L",[[7,2.5],[7,17.5]],0,0,0,0.85],["L",[[9.5,10],[13.5,10]],0,0,0,0.85],["L",[[9.5,13],[13.5,13]],0,0,0,0.85],["L",[[11,2.5],[11,7.2],[12.25,6],[13.5,7.2],[13.5,2.5]],0,1,0,1.1]],"sliders":[["L",[[3,5],[17,5]],0,0,0,1.0],["L",[[3,10],[17,10]],0,0,0,1.0],["L",[[3,15],[17,15]],0,0,0,1.0],["C",7,5,1.6,1,0,1.0],["C",13,10,1.9,1,1,1.0],["C",9,15,1.6,1,0,1.0]],"open":[["L",[[2.5,5],[8,5],[9.6,7.2],[17.5,7.2],[17.5,16.5],[2.5,16.5]],1,0,0,1.0],["L",[[5.5,12.5],[10.5,12.5]],0,1,0,1.2]],"save":[["L",[[2.5,5],[8,5],[9.6,7.2],[17.5,7.2],[17.5,16.5],[2.5,16.5]],1,0,0,1.0],["L",[[10,8.8],[10,14]],0,1,0,1.2],["L",[[7.8,11.8],[10,14],[12.2,11.8]],0,1,0,1.2]],"trash":[["L",[[3.5,5.5],[16.5,5.5]],0,0,0,1.0],["L",[[8,5.5],[8,3],[12,3],[12,5.5]],0,0,0,0.85],["L",[[5.3,5.5],[6.3,17],[13.7,17],[14.7,5.5]],0,0,0,1.0],["L",[[10,8.5],[10,14]],0,1,0,1.2]],"book":[["L",[[10,5],[6.5,3.8],[2.5,4.5],[2.5,16],[6.5,15.3],[10,16.6],[13.5,15.3],[17.5,16],[17.5,4.5],[13.5,3.8],[10,5]],1,0,0,1.0],["L",[[10,5],[10,16.6]],0,0,0,0.85],["L",[[12.4,8.2],[15.4,7.7]],0,1,0,1.15]],"flip":[["L",[[4,2.5],[16,2.5],[16,12.5],[11.5,17.5],[4,17.5]],1,0,0,1.0],["L",[[16,12.5],[11.5,12.5],[11.5,17.5]],0,1,0,1.1],["L",[[7,7],[13,7]],0,0,0,0.85]],"noprice":[["A",11.5,10,5,50,310,0,1.0],["L",[[5,8.6],[11,8.6]],0,0,0,0.85],["L",[[5,11.4],[11,11.4]],0,0,0,0.85],["L",[[3,17],[17,3]],0,1,0,1.2]],"magic":[["L",[[3,17],[12,8]],0,0,0,1.3],["L",[[10.6,9.4],[13.4,6.6]],0,0,0,2.2],["L",[[15.5,2.3],[15.5,6.7]],0,1,0,1.25],["L",[[13.3,4.5],[17.7,4.5]],0,1,0,1.25],["C",16.5,11,0.9,1,1,1.0]],"stamp":[["R",7.5,2.5,5,6,2,0,0,1.0],["L",[[10,8.5],[10,11]],0,0,0,1.0],["R",4,11,12,3.5,0.6,0,0,1.0],["L",[[4,17.3],[16,17.3]],0,1,0,1.2]],"grid":[["R",3,3,6,6,0.5,0,0,1.0],["R",11,3,6,6,0.5,1,1,1.0],["R",3,11,6,6,0.5,0,0,1.0],["R",11,11,6,6,0.5,0,0,1.0]],"parcel":[["R",3,7,14,10,0.5,0,0,1.0],["L",[[3,7],[5,3.5],[15,3.5],[17,7]],0,0,0,1.0],["L",[[10,3.5],[10,7]],0,0,0,0.85],["L",[[7.5,11],[12.5,11]],0,1,0,1.2]],"pdf":[["L",[[4,2.5],[12.5,2.5],[16,6],[16,17.5],[4,17.5]],1,0,0,1.0],["L",[[12.5,2.5],[12.5,6],[16,6]],0,0,0,0.85],["L",[[6.5,12],[12.5,12]],0,1,0,1.15],["L",[[10,9.5],[12.5,12],[10,14.5]],0,1,0,1.15]],"image":[["R",2.5,4,15,12,1,0,0,1.0],["L",[[2.5,14],[7.5,9],[11,12.5],[13,10.5],[17.5,15]],0,0,0,0.85],["C",13.5,7.6,1.4,1,1,1.0]],"lens":[["C",8.5,8.5,5.3,0,0,1.0],["L",[[12.4,12.4],[17,17]],0,1,0,1.4]],"mirrorh":[["L",[[10,2.5],[10,17.5]],0,0,1,0.85],["L",[[7.5,6],[3,10],[7.5,14]],1,0,0,1.0],["L",[[12.5,6],[17,10],[12.5,14]],1,1,0,1.1]],"mirrorv":[["L",[[2.5,10],[17.5,10]],0,0,1,0.85],["L",[[6,7.5],[10,3],[14,7.5]],1,0,0,1.0],["L",[[6,12.5],[10,17],[14,12.5]],1,1,0,1.1]],"ruler":[["R",2.5,7,15,6,0.5,0,0,1.0],["L",[[5.5,7],[5.5,9.4]],0,0,0,0.8],["L",[[8.5,7],[8.5,10.4]],0,0,0,0.8],["L",[[14.5,7],[14.5,9.4]],0,0,0,0.8],["L",[[11.5,7],[11.5,10.4]],0,1,0,1.15]],"layers":[["L",[[10,3],[17,6.5],[10,10],[3,6.5]],1,0,0,1.0],["L",[[3,10],[10,13.5],[17,10]],0,0,0,1.0],["L",[[3,13.5],[10,17],[17,13.5]],0,1,0,1.15]],"xray":[["R",3,3,14,14,1,0,0,1.0],["C",10,10,4,0,0,0.85],["L",[[10,8],[10,12]],0,1,0,1.25],["L",[[8,10],[12,10]],0,1,0,1.25]],"proof":[["L",[[4,2.5],[12.5,2.5],[16,6],[16,17.5],[4,17.5]],1,0,0,1.0],["L",[[12.5,2.5],[12.5,6],[16,6]],0,0,0,0.85],["L",[[7,11.5],[9.2,13.7],[13.2,9.3]],0,1,0,1.2]],"color":[["C",7.5,8,4.2,0,0,1.0],["C",12.5,8,4.2,0,0,0.85],["C",10,12.4,4.2,0,1,1.1]],"exit":[["L",[[11,3],[4,3],[4,17],[11,17]],0,0,0,1.0],["L",[[8,10],[16.5,10]],0,1,0,1.2],["L",[[13.5,7],[16.5,10],[13.5,13]],0,1,0,1.2]],"send":[["L",[[3,12],[3,17],[17,17],[17,12]],0,0,0,1.0],["L",[[10,13.5],[10,3]],0,1,0,1.15],["L",[[6.5,6.5],[10,3],[13.5,6.5]],0,1,0,1.15]],"hand":[["R",2.5,3.5,15,13,0,0,0,1.0],["L",[[2.5,10],[10,10]],0,0,0,0.85],["L",[[10,3.5],[10,16.5]],0,0,0,0.85],["L",[[12.5,13.5],[15.5,13.5]],0,1,0,1.15],["L",[[14,12],[14,15]],0,1,0,1.15]],"update":[["C",10,10,7.2,0,0,1.0],["L",[[10,14],[10,6]],0,1,0,1.2],["L",[[6.8,9],[10,5.8],[13.2,9]],0,1,0,1.2]]};
+function hpf(v){return String(Math.round(v*100)/100)}
+function ICON(name,size){var ops=HPSPEC[name]||[],out=[],i,o,s=size||16;
+  function cls(a){return a?'ha':'hi'}function sw(w){return hpf(1.05*(w||1))}
+  for(i=0;i<ops.length;i++){o=ops[i];
+    if(o[0]=='L')out.push('<path d="M'+o[1].map(function(p){return hpf(p[0])+' '+hpf(p[1])}).join(' L')+(o[2]?' Z':'')+'" class="'+cls(o[3])+'" fill="none" stroke-width="'+sw(o[5])+'"'+(o[4]?' stroke-dasharray="1.6 1.6"':'')+'/>');
+    else if(o[0]=='C')out.push('<circle cx="'+o[1]+'" cy="'+o[2]+'" r="'+o[3]+'" class="'+cls(o[5])+(o[4]?' fl':'')+'"'+(o[4]?'':' fill="none" stroke-width="'+sw(o[6])+'"')+'/>');
+    else if(o[0]=='A'){var n=Math.max(6,Math.floor(Math.abs(o[5]-o[4])/8)),pts=[],k;for(k=0;k<=n;k++){var a=(o[4]+(o[5]-o[4])*k/n)*Math.PI/180;pts.push(hpf(o[1]+o[3]*Math.cos(a))+' '+hpf(o[2]+o[3]*Math.sin(a)))}
+      out.push('<path d="M'+pts.join(' L')+'" class="'+cls(o[6])+'" fill="none" stroke-width="'+sw(o[7])+'"/>')}
+    else if(o[0]=='R')out.push('<rect x="'+o[1]+'" y="'+o[2]+'" width="'+o[3]+'" height="'+o[4]+'" rx="'+o[5]+'" class="'+cls(o[7])+(o[6]?' fl':'')+'"'+(o[6]?'':' fill="none" stroke-width="'+sw(o[8])+'"')+'/>');
+  }
+  return '<svg class="hpi" width="'+s+'" height="'+s+'" viewBox="0 0 20 20" aria-hidden="true">'+out.join('')+'</svg>'}
+function hpIcons(root){var l=(root||document).querySelectorAll('[data-icon]');for(var i=0;i<l.length;i++){var e=l[i];if(e.__hpi)continue;e.__hpi=1;
+  var sz=parseInt(e.getAttribute('data-isize')||'0')||(e.classList.contains('ic')?18:(e.classList.contains('small')?13:15));
+  e.insertAdjacentHTML('afterbegin',ICON(e.getAttribute('data-icon'),sz))}}
+(function(){hpIcons();if(window.MutationObserver)new MutationObserver(function(){hpIcons()}).observe(document.body,{childList:true,subtree:true})})();
 </script>
 </body></html>
